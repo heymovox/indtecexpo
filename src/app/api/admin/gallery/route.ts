@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
   GALLERY_CATEGORIES,
@@ -83,6 +84,7 @@ export async function POST(request: NextRequest) {
     }
 
     const item = await createGalleryItem(result.data);
+    revalidatePath("/", "layout");
     return Response.json({ ok: true, item }, { status: 201 });
   } catch (error) {
     console.error("[api/admin/gallery POST]", error);
@@ -123,6 +125,7 @@ export async function PATCH(request: NextRequest) {
         { status: 404 },
       );
     }
+    revalidatePath("/", "layout");
     return Response.json({ ok: true, item });
   } catch (error) {
     console.error("[api/admin/gallery PATCH]", error);
@@ -167,6 +170,7 @@ export async function DELETE(request: NextRequest) {
       }
     }
 
+    revalidatePath("/", "layout");
     return Response.json({ ok: true });
   } catch (error) {
     console.error("[api/admin/gallery DELETE]", error);

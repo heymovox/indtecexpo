@@ -74,6 +74,64 @@ export interface StoredRecord {
 
 let cached: SqlExecutor | null = null;
 
+/*
+ * Read-through guard around the Neon HTTP driver.
+ *
+ * A single page render calls getPublicEvents / getPublicIndustries / articles
+ * from a dozen components at once. Without deduplication that is a dozen
+ * parallel SELECTs per render — and per prerender worker during `next build`.
+ *
+ * - Concurrent identical reads share one in-flight promise.
+ * - Results are cached in memory for a few seconds (per isolate) and cloned on
+ *   return so callers cannot mutate the cached copy.
+ * - Every write through this executor invalidates that collection's cache, so
+ *   an admin save never reads its own stale cache.
+ * - If reads start failing (quota, network, Neon 5xx), a short circuit breaker
+ *   stops every request/build worker from hammering a struggling database.
+ *   Cached data is served while the circuit is open; otherwise the error is
+ *   rethrown so callers' existing static-data fallbacks run.
+ *
+ * Writes (INSERT / UPDATE / DELETE) always attempt the database and never
+ * short-circuit, so submissions made after an outage recover immediately.
+ */
+const READ_CACHE_TTL_MS = 15_000;
+const OUTAGE_COOLDOWN_MS = 60_000;
+const QUOTA_COOLDOWN_MS = 10 * 60_000;
+const MAX_CACHED_READS = 500;
+
+const SELECT_STATEMENTS = new Set([SELECT_ALL, SELECT_BY_ID, SELECT_BY_SLUG]);
+
+const readCache = new Map<string, { at: number; rows: Record<string, unknown>[] }>();
+const inflightReads = new Map<string, Promise<Record<string, unknown>[]>>();
+const collectionVersions = new Map<string, number>();
+let readCircuitOpenUntil = 0;
+
+function bumpCollectionVersion(collection: string): void {
+  collectionVersions.set(collection, (collectionVersions.get(collection) ?? 0) + 1);
+  const prefix = `${collection}|`;
+  for (const key of readCache.keys()) {
+    if (key.startsWith(prefix)) readCache.delete(key);
+  }
+}
+
+function pruneReadCache(now: number): void {
+  for (const [key, entry] of readCache) {
+    if (now - entry.at >= READ_CACHE_TTL_MS) readCache.delete(key);
+  }
+  if (readCache.size <= MAX_CACHED_READS) return;
+  const excess = readCache.size - MAX_CACHED_READS;
+  let removed = 0;
+  for (const key of readCache.keys()) {
+    readCache.delete(key);
+    if (++removed >= excess) break;
+  }
+}
+
+function describeDbError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw.replace(/\s+/g, " ").slice(0, 240);
+}
+
 function sql(): SqlExecutor {
   if (cached) return cached;
   const url = process.env.DATABASE_URL;
@@ -82,7 +140,76 @@ function sql(): SqlExecutor {
       "Missing required environment variable DATABASE_URL. See .env.example.",
     );
   }
-  cached = neon(url) as unknown as SqlExecutor;
+  const driver = neon(url) as unknown as SqlExecutor;
+
+  cached = {
+    async query(text, params) {
+      const collection = typeof params?.[0] === "string" ? params[0] : "";
+      const isRead = SELECT_STATEMENTS.has(text);
+
+      if (!isRead) {
+        const rows = await driver.query(text, params);
+        if (collection) bumpCollectionVersion(collection);
+        readCircuitOpenUntil = 0;
+        return rows;
+      }
+
+      const now = Date.now();
+      const key = `${collection}|${text}|${JSON.stringify(params ?? [])}`;
+      const cachedEntry = readCache.get(key);
+
+      if (cachedEntry && now - cachedEntry.at < READ_CACHE_TTL_MS) {
+        return structuredClone(cachedEntry.rows);
+      }
+
+      if (now < readCircuitOpenUntil) {
+        // Prefer last-known-good data over an error while Neon recovers.
+        if (cachedEntry) return structuredClone(cachedEntry.rows);
+        throw new Error(
+          "Database temporarily unreachable (read backoff active); using fallback data",
+        );
+      }
+
+      const pending = inflightReads.get(key);
+      if (pending) return structuredClone(await pending);
+
+      const generation = collectionVersions.get(collection) ?? 0;
+      const request = (async () => {
+        try {
+          const rows = await driver.query(text, params);
+          const doneAt = Date.now();
+          readCircuitOpenUntil = 0;
+          // Skip caching if a write to this collection landed mid-query.
+          if (
+            (collectionVersions.get(collection) ?? 0) === generation
+          ) {
+            pruneReadCache(doneAt);
+            readCache.set(key, { at: doneAt, rows: structuredClone(rows) });
+          }
+          return rows;
+        } catch (error) {
+          const cooldown = /exceeded the quota|HTTP status 402/i.test(
+            error instanceof Error ? error.message : String(error),
+          )
+            ? QUOTA_COOLDOWN_MS
+            : OUTAGE_COOLDOWN_MS;
+          readCircuitOpenUntil = Date.now() + cooldown;
+          const reason = describeDbError(error);
+          console.warn(
+            `[db] read failed (${reason}); pausing fresh DB reads for ${Math.round(cooldown / 1000)}s`,
+          );
+          // Plain Error keeps caller console.error logs free of 40-line
+          // NeonDbError field dumps; the message text is preserved.
+          throw new Error(reason);
+        } finally {
+          inflightReads.delete(key);
+        }
+      })();
+
+      inflightReads.set(key, request);
+      return structuredClone(await request);
+    },
+  };
   return cached;
 }
 

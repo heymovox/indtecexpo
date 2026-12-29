@@ -5,6 +5,7 @@ import { getPublicEvents } from "@/data/events.server";
 import { contactConfig, siteConfig } from "@/config/site";
 import { buildMetadata } from "@/lib/seo";
 import { Countdown } from "@/components/ui/Countdown";
+import { MAINTENANCE_OFF } from "@/types/maintenance";
 
 /**
  * The page every public visitor sees while maintenance mode is on.
@@ -23,6 +24,10 @@ export const metadata: Metadata = buildMetadata({
   ogEyebrow: "Scheduled maintenance",
   noIndex: true,
 });
+
+// Render per request: this page must reflect the live maintenance flag and
+// must never run a database query during `next build` prerendering.
+export const dynamic = "force-dynamic";
 
 /** Social links shown as "stay in touch" while the site is dark. */
 const socialLinks = [
@@ -59,7 +64,13 @@ export default async function MaintenancePage({
 }: {
   searchParams: Promise<{ preview?: string }>;
 }) {
-  const settings = await getMaintenanceSettings();
+  const settings = await getMaintenanceSettings().catch((error: unknown) => {
+    console.warn(
+      "[maintenance] could not read settings, treating maintenance as off:",
+      error instanceof Error ? error.message : error,
+    );
+    return MAINTENANCE_OFF;
+  });
   const editions = await liveEditions();
   const { preview } = await searchParams;
 

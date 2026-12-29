@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { requireRole, serverError } from "@/app/api/admin/_lib/auth";
 import { floorPhotos } from "@/data/floorPhotos";
 import { listGalleryItems } from "@/lib/db";
@@ -39,6 +40,7 @@ export async function POST() {
 
   try {
     const result = await importHostedGalleryPhotos();
+    if (result.created.length > 0) revalidatePath("/", "layout");
     return Response.json({
       ok: true,
       created: result.created.length,

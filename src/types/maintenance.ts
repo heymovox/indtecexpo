@@ -35,7 +35,7 @@ export const MAINTENANCE_OFF: MaintenanceSettings = {
  * cache clear on save cannot reach it. This TTL is the propagation window: a
  * switch takes effect across the edge within about this long.
  */
-export const MAINTENANCE_CACHE_TTL_MS = 10_000;
+export const MAINTENANCE_CACHE_TTL_MS = 30_000;
 
 export function normaliseMaintenanceSettings(
   raw: unknown,

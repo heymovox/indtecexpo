@@ -51,7 +51,18 @@ export async function POST(request: NextRequest) {
       whatsappConsent: data.whatsappConsent === "on",
     };
 
-    await createRecord("visitorRegistrations", record);
+    // Never lose a registration to a database hiccup: fall back to email-only
+    // delivery and flag the desk copy for manual entry into the dashboard.
+    let persisted = true;
+    try {
+      await createRecord("visitorRegistrations", record);
+    } catch (dbError) {
+      persisted = false;
+      console.error(
+        `[api/visitor-registration] could not save ${record.reference} to database:`,
+        dbError instanceof Error ? dbError.message : dbError,
+      );
+    }
 
     const expos = record.interestedExpos.join(", ");
     const schedule = (record.visitingSchedule ?? []).join("; ");
@@ -88,7 +99,7 @@ export async function POST(request: NextRequest) {
 
     await sendNotification({
       to: [siteConfig.visitorEmail],
-      subject: `New visitor registration — ${record.reference}`,
+      subject: `New visitor registration — ${record.reference}${persisted ? "" : " (email only — add to dashboard)"}`,
       ...desk,
     });
 

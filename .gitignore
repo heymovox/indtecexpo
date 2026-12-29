@@ -53,3 +53,6 @@ next-env.d.ts
 .next-dev/
 .next-profiles/
 .neon
+
+# Separate local QR scanner project (own git repo, not part of this app)
+/QRScanner_MovoX/

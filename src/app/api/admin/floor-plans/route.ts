@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
   FLOOR_PLAN_SLUGS,
@@ -104,6 +105,7 @@ export async function PUT(request: NextRequest) {
       }
     }
 
+    revalidatePath("/", "layout");
     return Response.json({ ok: true, item });
   } catch (error) {
     console.error("[api/admin/floor-plans PUT]", error);
@@ -144,6 +146,7 @@ export async function DELETE(request: NextRequest) {
       }
     }
 
+    revalidatePath("/", "layout");
     return Response.json({ ok: true });
   } catch (error) {
     console.error("[api/admin/floor-plans DELETE]", error);

@@ -47,7 +47,18 @@ export async function POST(request: NextRequest) {
       ...data,
     };
 
-    await createRecord("contactMessages", record);
+    // Never drop a message to a database hiccup: fall back to email-only
+    // delivery and flag the desk copy for manual entry into the dashboard.
+    let persisted = true;
+    try {
+      await createRecord("contactMessages", record);
+    } catch (dbError) {
+      persisted = false;
+      console.error(
+        `[api/contact] could not save ${record.reference} to database:`,
+        dbError instanceof Error ? dbError.message : dbError,
+      );
+    }
 
     const desk = buildContactEmail({
       reference: record.reference,
@@ -59,7 +70,7 @@ export async function POST(request: NextRequest) {
 
     await sendNotification({
       to: [siteConfig.email],
-      subject: `New contact message — ${record.reference}`,
+      subject: `New contact message — ${record.reference}${persisted ? "" : " (email only — add to dashboard)"}`,
       ...desk,
     });
 

@@ -52,7 +52,19 @@ export async function POST(request: NextRequest) {
       whatsappConsent: data.whatsappConsent === "on",
     };
 
-    await createRecord("exhibitorEnquiries", record);
+    // A database outage must not lose the enquiry or block the emails: if
+    // persisting fails, deliver both copies by email and flag the desk copy so
+    // staff can add it to the dashboard once the database is back.
+    let persisted = true;
+    try {
+      await createRecord("exhibitorEnquiries", record);
+    } catch (dbError) {
+      persisted = false;
+      console.error(
+        `[api/exhibitor-enquiry] could not save ${record.reference} to database:`,
+        dbError instanceof Error ? dbError.message : dbError,
+      );
+    }
 
     // Resolve editions first: the summary gives both the readable city list and
     // the dates to render in the confirmation.
@@ -102,7 +114,7 @@ export async function POST(request: NextRequest) {
 
     await sendNotification({
       to: [siteConfig.exhibitorEmail],
-      subject: `New stall enquiry — ${record.reference}`,
+      subject: `New stall enquiry — ${record.reference}${persisted ? "" : " (email only — add to dashboard)"}`,
       ...desk,
     });
 

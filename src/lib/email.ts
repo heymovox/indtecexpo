@@ -155,7 +155,10 @@ export async function sendNotification(
       }
     } catch (error) {
       // A suppression lookup failure must not silently swallow the email.
-      console.error("[email] suppression check failed", error);
+      console.error(
+        "[email] suppression check failed:",
+        error instanceof Error ? error.message : error,
+      );
     }
   }
 

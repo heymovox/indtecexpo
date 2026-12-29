@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Separate local QR scanner project (own git repo, not part of this app):
+    "QRScanner_MovoX/**",
   ]),
 ]);
 
