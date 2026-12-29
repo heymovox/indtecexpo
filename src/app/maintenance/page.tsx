@@ -40,8 +40,8 @@ const socialLinks = [
 
 const editionHighlights = [
   { city: "Bengaluru", dates: "24–26 December 2026" },
-  { city: "Coimbatore", dates: "23–25 January 2027" },
-  { city: "Hosur", dates: "19–21 February 2027" },
+  { city: "Coimbatore", dates: "12–14 February 2027" },
+  { city: "Hosur", dates: "12–15 March 2027" },
 ] as const;
 
 /** The calendar strip follows the dashboard; the list above is the fallback. */
