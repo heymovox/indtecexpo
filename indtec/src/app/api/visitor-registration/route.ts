@@ -77,17 +77,19 @@ export async function POST(request: NextRequest) {
       ...confirmation,
     });
 
+    const desk = buildVisitorRegistrationEmail({
+      reference: record.reference,
+      name: record.fullName,
+      company: record.companyName,
+      email: record.email,
+      expos,
+      schedule,
+    });
+
     await sendNotification({
       to: [siteConfig.visitorEmail],
       subject: `New visitor registration — ${record.reference}`,
-      text: buildVisitorRegistrationEmail({
-        reference: record.reference,
-        name: record.fullName,
-        company: record.companyName,
-        email: record.email,
-        expos,
-        schedule,
-      }),
+      ...desk,
     });
 
     // WhatsApp receipt last, and deliberately outside the critical path: the

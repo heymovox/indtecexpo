@@ -82,26 +82,28 @@ export async function POST(request: NextRequest) {
       ...confirmation,
     });
 
+    const desk = buildExhibitorEnquiryEmail({
+      reference: record.reference,
+      company: record.companyName,
+      contact: record.contactPerson,
+      phone: record.phone,
+      email: record.email,
+      eventSlugs: record.eventSlugs,
+      stallSize: record.stallSize,
+      stalls: record.stalls,
+      stallCodes: record.stallCodes,
+      powerLoad: record.powerLoad,
+      machinery: record.machinery,
+      water: record.water,
+      branding: record.branding,
+      sponsorship: record.sponsorship,
+      productCategory: record.productCategory,
+    });
+
     await sendNotification({
       to: [siteConfig.exhibitorEmail],
       subject: `New stall enquiry — ${record.reference}`,
-      text: buildExhibitorEnquiryEmail({
-        reference: record.reference,
-        company: record.companyName,
-        contact: record.contactPerson,
-        phone: record.phone,
-        email: record.email,
-        eventSlugs: record.eventSlugs,
-        stallSize: record.stallSize,
-        stalls: record.stalls,
-        stallCodes: record.stallCodes,
-        powerLoad: record.powerLoad,
-        machinery: record.machinery,
-        water: record.water,
-        branding: record.branding,
-        sponsorship: record.sponsorship,
-        productCategory: record.productCategory,
-      }),
+      ...desk,
     });
 
     // WhatsApp receipt last and outside the critical path: the email has

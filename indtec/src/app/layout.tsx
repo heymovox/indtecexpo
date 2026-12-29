@@ -72,9 +72,17 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
+      // Browser extensions (dark-mode, translation, password managers) mutate
+      // <html>/<body> before React hydrates, which trips error #418. Suppress
+      // the warning on those two elements only; the app's own markup is still
+      // checked everywhere else.
+      suppressHydrationWarning
       className={`${barlow.variable} ${inter.variable} ${plexMono.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-white font-sans text-navy-900 pb-14 lg:pb-0">
+      <body
+        suppressHydrationWarning
+        className="flex min-h-full flex-col bg-white font-sans text-navy-900 pb-14 lg:pb-0"
+      >
         <noscript>
           <iframe
             src="https://www.googletagmanager.com/ns.html?id=GTM-TSTZWRP5"

@@ -49,16 +49,18 @@ export async function POST(request: NextRequest) {
 
     await createRecord("contactMessages", record);
 
+    const desk = buildContactEmail({
+      reference: record.reference,
+      name: record.name,
+      email: record.email,
+      subject: record.subject,
+      message: record.message,
+    });
+
     await sendNotification({
       to: [siteConfig.email],
       subject: `New contact message — ${record.reference}`,
-      text: buildContactEmail({
-        reference: record.reference,
-        name: record.name,
-        email: record.email,
-        subject: record.subject,
-        message: record.message,
-      }),
+      ...desk,
     });
 
     return Response.json({

@@ -202,7 +202,7 @@ export function buildExhibitorEnquiryEmail(input: {
   branding?: string;
   sponsorship?: string;
   productCategory: string;
-}): string {
+}): { text: string; html: string } {
   const requirements = [
     input.powerLoad ? `Power load : ${input.powerLoad} kW` : "",
     input.water ? `Water      : ${input.water}` : "",
@@ -211,7 +211,7 @@ export function buildExhibitorEnquiryEmail(input: {
     input.machinery ? `Machinery  : ${input.machinery}` : "",
   ].filter(Boolean);
 
-  return [
+  const text = [
     `New stall enquiry — ${input.reference}`,
     "",
     `Company      : ${input.company}`,
@@ -238,6 +238,39 @@ export function buildExhibitorEnquiryEmail(input: {
     `Reply directly to this enquiry within one working day.`,
     `— ${siteConfig.name}, ${siteConfig.organizer.name}`,
   ].join("\n");
+
+  const html = emailShell({
+    preheader: `New stall enquiry ${input.reference} from ${input.company}.`,
+    heading: "New stall enquiry",
+    intro: `${input.contact} at ${input.company} submitted a stall enquiry through the website.`,
+    reference: input.reference,
+    rows: [
+      { label: "Company", value: input.company },
+      { label: "Contact", value: input.contact },
+      { label: "Phone", value: input.phone },
+      { label: "Email", value: input.email },
+      { label: "Expos", value: input.eventSlugs.join(", ") },
+      { label: "Product", value: input.productCategory },
+      { label: "Stall size", value: input.stallSize || "—" },
+      { label: "No. of stalls", value: String(input.stalls) },
+      ...(input.stallCodes?.length
+        ? [{ label: "Positions", value: input.stallCodes.join(", ") }]
+        : []),
+      ...(input.powerLoad ? [{ label: "Power load", value: `${input.powerLoad} kW` }] : []),
+      ...(input.water ? [{ label: "Water", value: input.water }] : []),
+      ...(input.branding ? [{ label: "Branding", value: input.branding }] : []),
+      ...(input.sponsorship ? [{ label: "Sponsorship", value: input.sponsorship }] : []),
+      ...(input.machinery ? [{ label: "Machinery", value: input.machinery }] : []),
+    ],
+    notes: [
+      "Contact the exhibitor as soon as possible with availability and pricing.",
+      "Reply directly to this enquiry within one working day.",
+    ],
+    closing:
+      "This enquiry was submitted through the INDTEC EXPO website. Reply directly to this email to reach the exhibitor.",
+  });
+
+  return { text, html };
 }
 
 export function buildVisitorRegistrationEmail(input: {
@@ -247,8 +280,8 @@ export function buildVisitorRegistrationEmail(input: {
   email: string;
   expos: string;
   schedule?: string;
-}): string {
-  return [
+}): { text: string; html: string } {
+  const text = [
     `New visitor registration — ${input.reference}`,
     "",
     `Name     : ${input.name}`,
@@ -259,6 +292,28 @@ export function buildVisitorRegistrationEmail(input: {
     "",
     `Issue the digital e-pass and add to the visitor CRM list.`,
   ].join("\n");
+
+  const html = emailShell({
+    preheader: `New visitor registration ${input.reference} from ${input.name}.`,
+    heading: "New visitor registration",
+    intro: `${input.name} at ${input.company} registered as a trade visitor through the website.`,
+    reference: input.reference,
+    rows: [
+      { label: "Name", value: input.name },
+      { label: "Company", value: input.company },
+      { label: "Email", value: input.email },
+      { label: "Expos", value: input.expos },
+      ...(input.schedule ? [{ label: "Schedule", value: input.schedule }] : []),
+    ],
+    notes: [
+      "Issue the digital e-pass and add the registrant to the visitor CRM list.",
+      "Entry is free for trade visitors.",
+    ],
+    closing:
+      "This registration was submitted through the INDTEC EXPO website. Reply directly to this email to reach the visitor.",
+  });
+
+  return { text, html };
 }
 
 export function buildContactEmail(input: {
@@ -267,8 +322,8 @@ export function buildContactEmail(input: {
   email: string;
   subject: string;
   message: string;
-}): string {
-  return [
+}): { text: string; html: string } {
+  const text = [
     `New contact message — ${input.reference}`,
     "",
     `Name    : ${input.name}`,
@@ -277,6 +332,24 @@ export function buildContactEmail(input: {
     "",
     input.message,
   ].join("\n");
+
+  const html = emailShell({
+    preheader: `New contact message ${input.reference} from ${input.name}.`,
+    heading: "New contact message",
+    intro: `${input.name} sent a message through the contact page.`,
+    reference: input.reference,
+    rows: [
+      { label: "Name", value: input.name },
+      { label: "Email", value: input.email },
+      { label: "Subject", value: input.subject },
+    ],
+    message: input.message,
+    notes: ["Reply directly to this email to reach the sender."],
+    closing:
+      "This message was submitted through the INDTEC EXPO contact page.",
+  });
+
+  return { text, html };
 }
 
 /* ------------------------------------------------------------------ */
@@ -308,6 +381,8 @@ interface EmailShellOptions {
   events?: EmailEventSummary[];
   cta?: { label: string; url: string }[];
   notes?: string[];
+  /** Free-form paragraph block (used for contact messages). */
+  message?: string;
   closing: string;
   /** Address the unsubscribe link is signed for; omit for internal mail. */
   unsubscribeFor?: string;
@@ -386,6 +461,17 @@ function emailShell(options: EmailShellOptions): string {
         </tr>`
     : "";
 
+  const messageHtml = options.message
+    ? `
+        <tr>
+          <td style="padding:20px 24px 0;">
+            <div style="background:#f4f6f9;border-left:3px solid #0f5fbf;padding:12px 16px;">
+              <p style="margin:0;color:#334155;font-size:14px;line-height:1.6;white-space:pre-wrap;">${escapeHtml(options.message)}</p>
+            </div>
+          </td>
+        </tr>`
+    : "";
+
   const notesHtml = options.notes?.length
     ? `
         <tr>
@@ -451,7 +537,7 @@ function emailShell(options: EmailShellOptions): string {
           <td style="padding:20px 24px 0;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rowHtml}</table>
           </td>
-        </tr>${eventHtml}${ctaHtml}${notesHtml}
+        </tr>${messageHtml}${eventHtml}${ctaHtml}${notesHtml}
         <tr>
           <td style="padding:22px 24px 28px;">
             <p style="margin:0 0 12px;color:#334155;font-size:14px;line-height:1.6;">${escapeHtml(options.closing)}</p>
