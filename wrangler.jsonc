@@ -63,25 +63,29 @@
       "preview_urls": false,
       "vars": {
         "DATABASE_DRIVER": "d1",
-        "NEXTJS_ENV": "production"
-        // PRODUCTION ONLY (set ONLY after explicit owner approval at Phase 12):
-        //   ADMIN_COOKIE_DOMAIN is NOT required here because src/config/hosts.ts
-        //   already uses ".indtecexpo.com" for production hosts and host-only
-        //   cookies elsewhere. Keep DATABASE_DRIVER="d1" for Workers prod cutover.
+        "NEXTJS_ENV": "production",
+        // Production quota-monitoring scope (non-secret). Override the staging
+        // defaults in cloudflare-analytics.ts so production alerts/cards track
+        // the production D1 database, the `indtec-expo` Worker and the
+        // production R2 bucket set.
+        "QUOTA_APP_D1_IDS": "c8e1631f-c924-4dfe-8418-8317d55e2a0f",
+        "QUOTA_APP_SCRIPTS": "indtec-expo",
+        "QUOTA_APP_BUCKETS": "movox-indtecexpo,indtec-expo-opennext-cache"
+        // ADMIN_COOKIE_DOMAIN is NOT required here because src/config/hosts.ts
+        // already uses ".indtecexpo.com" for production hosts and host-only
+        // cookies elsewhere. Keep DATABASE_DRIVER="d1" for Workers prod cutover.
       },
       "d1_databases": [
         {
           "binding": "DB",
           "database_name": "indtec-expo-production",
-          // PLACEHOLDER — replace with the REAL production database_id created
-          // during Phase 12 AFTER explicit owner approval. Never deploy
-          // env.production with this placeholder UUID.
-          "database_id": "00000000-0000-0000-0000-000000000000"
+          // Created during Phase 12 Approval #1 (APAC).
+          "database_id": "c8e1631f-c924-4dfe-8418-8317d55e2a0f"
         },
         {
           "binding": "NEXT_TAG_CACHE_D1",
           "database_name": "indtec-expo-production",
-          "database_id": "00000000-0000-0000-0000-000000000000"
+          "database_id": "c8e1631f-c924-4dfe-8418-8317d55e2a0f"
         }
       ],
       "r2_buckets": [

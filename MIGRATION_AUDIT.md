@@ -2,7 +2,7 @@
 
 **Date:** 2027-01-01
 **Branch:** `migration/cloudflare-d1` (local-only; based on `main` commit `7403633` — nothing committed/pushed/merged to `main` yet)
-**Status:** Phases 1–11 complete and validated on remote staging; **Phase 12 production cutover is BLOCKED pending explicit owner approval** (see "Approval gates" below).
+**Status:** Phases 1–11 complete and validated on remote staging. **Phase 12 Approval #1 executed 2027-01-01** (production maintenance ON / writes stopped, final verified backup, production D1 + R2 cache bucket created, migrated/imported, exact canonical integrity verified). **Phase 12 Approval #2 (production Worker deploy, DNS/custom domains, `main` merge/push, Neon deletion) is BLOCKED pending explicit owner approval** (see "Approval gates" below).
 
 ---
 
@@ -77,7 +77,7 @@ No other pre-existing application bugs were silently changed.
   - Standard R2 bucket `indtec-expo-opennext-cache-staging`;
   - untouched: D1 `dreamresort` (`254df8d7-1caa-4197-a572-f87b2d5c065c`), 11 pre-existing R2 buckets (incl. `movox-indtecexpo`), other Workers/custom domains, `movox-admin-api`'s 3 cron triggers.
 - **Worker config**:
-  - `wrangler.jsonc`: custom `main: "worker.ts"`; staging `workers_dev: true`, `preview_urls: false`, `crons: []`; production D1 ids are all-zero placeholders (`00000000-0000-0000-0000-000000000000`) and **must not be deployed as-is**; production cron `*/15 * * * *` (1 of 2 free account slots);
+  - `wrangler.jsonc`: custom `main: "worker.ts"`; staging `workers_dev: true`, `preview_urls: false`, `crons: []`; production D1 id is `c8e1631f-c924-4dfe-8418-8317d55e2a0f` (`indtec-expo-production`, APAC, created under approved Phase 12 Approval #1) in both `DB` and `NEXT_TAG_CACHE_D1`, with `QUOTA_APP_D1_IDS`/`QUOTA_APP_SCRIPTS`/`QUOTA_APP_BUCKETS` set for production; production cron `*/15 * * * *` (1 of 2 free account slots) and R2 cache bucket `indtec-expo-opennext-cache` (APAC Standard) created; **production Worker not deployed yet (Approval #2 pending)**;
   - `open-next.config.ts`: `withRegionalCache(r2IncrementalCache, { mode: "long-lived" })`, `d1NextTagCache` (`NEXT_TAG_CACHE_D1` bound to the same staging/prod D1 database id as `DB`), `memoryQueue` (`WORKER_SELF_REFERENCE`); `bypassTagCacheOnCacheHit`/`cachePurge` omitted; no Durable Objects/KV/`IMAGES`.
 - **Build wrapper (`scripts/build-cloudflare.mjs`)**: moves local `.env*` files to a private ACL temp directory, runs `opennextjs-cloudflare build` with `DATABASE_DRIVER` unset, restores `.env*` byte-identically with SHA-256 verification, cleans stale `.open-next` before building, patches OpenNext's `loadManifest` to inline `.next/server/preview-props.json` (missing from `@opennextjs/cloudflare@1.20.11` manifest glob; Next 16.4.6 loads it at server startup — without the patch every Worker request returned 500 "Worker threw exception"), verifies `.open-next/worker.js` exists, and scans all `.open-next` files for 9 sensitive `.env` values (0 found).
 - **`next.config.ts` fix**: removed a dev-only top-level `await import("@opennextjs/cloudflare")` block that made Next 16's config loader fail with `ERR_REQUIRE_ASYNC_MODULE`; no effect on `npm run build` or Cloudflare previews (which use `wrangler dev`).
@@ -85,18 +85,25 @@ No other pre-existing application bugs were silently changed.
 
 ---
 
-## 6. Approval gates (hard-blocked until explicit owner approval)
+## 6. Approval gates
 
-Not performed (and must not be performed without the owner's explicit approval):
+**Completed under explicit owner Approval #1 (2027-01-01):**
 
-- production DB config change / disabling production writes / production cutover;
-- creating production D1 (`indtec-expo-production`), replacing placeholder IDs in `wrangler.jsonc` `env.production`, or deploying `env.production`;
-- creating production R2 cache bucket `indtec-expo-opennext-cache`;
-- DNS or custom-domain changes (`indtecexpo.com`, `www`, `secure`, `app`);
+- enabling production maintenance mode / stopping public writes (public production is currently in maintenance mode on Vercel/Neon);
+- taking the final verified Neon `pg_dump` (`final-cutover-2027-01-01T17-55-44-665Z`);
+- creating production D1 `indtec-expo-production` (`c8e1631f-c924-4dfe-8418-8317d55e2a0f`, APAC) and production R2 cache bucket `indtec-expo-opennext-cache` (APAC Standard);
+- applying migrations + importing the final backup into production D1 + exact canonical integrity verification;
+- updating `wrangler.jsonc` `env.production` with the real production D1 UUID and production quota scope vars (committed locally only; never pushed/merged).
+
+**Still hard-blocked pending explicit owner Approval #2:**
+
+- deploying the production Worker / `env.production` / uploading production Worker secrets;
+- DNS or custom-domain changes (`indtecexpo.com`, `www.indtecexpo.com`, `secure.indtecexpo.com`, `app.indtecexpo.com`);
+- production cutover smoke tests + turning maintenance OFF on production;
 - deleting Neon, deleting/rotating pre-existing Cloudflare resources, activating paid services, changing spending limits;
 - merging/pushing `main`.
 
-Neon remains live and authoritative. Staging-only temporary Workers (`indtec-expo-staging-secure`, `indtec-expo-staging-app`) and temporary QA admin accounts were deleted; the main staging Worker was redeployed with only the committed `env.staging` vars.
+Neon remains live and authoritative. Staging-only temporary Workers (`indtec-expo-staging-secure`, `indtec-expo-staging-app`) and temporary QA admin accounts were deleted; the main staging Worker was redeployed with only the committed `env.staging` vars. See `PRODUCTION_DEPLOYMENT_GUIDE.md` §0 for the Approval #1 record.
 
 ---
 

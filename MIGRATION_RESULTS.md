@@ -1,8 +1,8 @@
-# Migration Results — Staging Validation Evidence
+# Migration Results — Staging Validation & Phase 12 Approval #1 Evidence
 
 **Date:** 2027-01-01
-**Repository branch:** `migration/cloudflare-d1` (local-only; no commits/pushes/merges to `main` yet; `main` stays at `7403633`).
-**Production status:** **NOT cut over.** Neon remains live and authoritative. All evidence below is from local tests, local workerd preview, and the **remote staging** Worker/D1/R2 only.
+**Repository branch:** `migration/cloudflare-d1` (local-only; no commits/pushes/merges to `main`; `main` stays at `7403633`).
+**Production status:** **Phase 12 Approval #1 executed; production traffic is NOT cut over.** Production is currently in maintenance mode on Vercel/Neon (public writes stopped); final verified backup taken; production D1 `indtec-expo-production` and R2 cache bucket `indtec-expo-opennext-cache` created, migrated/imported and integrity-verified exact match; production D1 receives no traffic. Production Worker deployment, DNS/custom domains and `main` merge remain **blocked pending Approval #2**. Neon remains live and authoritative. Evidence in §§1–5 is from local tests, local workerd preview and remote staging; §6 records Approval #1 production steps.
 
 ---
 
@@ -21,7 +21,8 @@
 | Local scheduled cron in workerd | Complete |
 | Cleanup + canonical reconciliation | Complete; exact SHA-256 match; temp workers & QA users removed |
 | Documentation (10 root docs) | Complete (this set) |
-| **Phase 12 production cutover** | **BLOCKED pending explicit owner approval** |
+| **Phase 12 Approval #1 (maintenance ON, final backup, prod D1 + R2 cache created, migrate/import/integrity)** | **Complete 2027-01-01** — exact canonical SHA-256 match; public in maintenance awaiting Approval #2 |
+| **Phase 12 Approval #2 (prod Worker deploy, DNS/custom domains, main merge/push)** | **BLOCKED pending explicit owner approval** |
 
 ---
 
@@ -136,12 +137,16 @@ Run locally only — the Wrangler OAuth token was read from the local Wrangler c
 
 ---
 
-## 6. Before Phase 12 — what is still NOT done
+## 6. Phase 12 Approval #1 execution record (2027-01-01) — Approval #2 still pending
 
-- No production D1 created; `wrangler.jsonc` `env.production` D1 IDs remain `00000000-0000-0000-0000-000000000000` placeholders — **never deploy `env.production` as-is**.
-- No production R2 cache bucket (`indtec-expo-opennext-cache`) created.
-- No production Worker deployment, no DNS/custom-domain changes, no maintenance window, no production write freeze, no final cutover `pg_dump`/delta transfer.
-- No secret rotation yet (owner action); `vercel-env-vars.txt` still needs removal/secure storage; `CLOUDFLARE_ANALYTICS_API_TOKEN` still needs creation.
-- No `main` merge/push.
+Owner explicitly approved Approval #1 only ("execute Approval #1 now"): enable production maintenance to stop public writes, take final Neon `pg_dump`, create production D1 + R2 cache bucket, migrate/import, integrity-verify. Approval #2 (prod Worker deploy, DNS/custom domains, `main` merge/push) remains blocked and was not performed.
 
-See `PRODUCTION_DEPLOYMENT_GUIDE.md` for the exact approved Phase 12 sequence.
+- **Maintenance ON (writes stopped):** Neon `siteSettings/maintenance` set `enabled:true` via `saveMaintenanceSettings` at `17:51:54.150Z`. Public production verification: `www.indtecexpo.com/` HTML → `307 /maintenance?from=%2F`; `/events` non-HTML → `503 Site is temporarily under maintenance.`; `/maintenance` → `200`; apex `indtecexpo.com` → `308 https://www.indtecexpo.com/`; public `/admin` → `404`; admin hosts exempt (`app.indtecexpo.com/api/admin/me` 401, `secure.indtecexpo.com/admin/login` 200). Still in maintenance at time of writing.
+- **Post-freeze admin edit reconciled:** an authenticated admin saved maintenance settings at `17:54:22.434Z` (only `siteSettings/maintenance` changed: `enabled:true`, `resumeAt:"2027-01-01T22:30:00.000Z"`, `updatedAt:17:54:22.434Z`). First final backup (`final-cutover-2027-01-01T17-52-11-703Z`) was superseded; Neon confirmed stable/matching afterwards; production D1 re-upserted and re-verified against the fresh final backup.
+- **Final verified backup:** `D:\Movox\Backups\indtecexpo\final-cutover-2027-01-01T17-55-44-665Z` — single atomic `pg_dump -Fc` (84 KB, 22,580 ms), restored/verified on vanilla PG18 (all checks incl. `--schema=public`), counts `records=194, admin_users=3, admin_sessions=161`, `allRecordsSha256=1c6f9f8a3ac05111268d9571a1fdbb796201fc4329ce796f82d96b03cb33c499`.
+- **Production D1:** `indtec-expo-production`, UUID `c8e1631f-c924-4dfe-8418-8317d55e2a0f`, APAC, created `17:53:37.950Z`; migrations `0001`+`0002` applied; final backup imported (38 statements, 1 chunk, 267 KB, longest 15,904 B, `replace=false`, no SQL errors); `verify-d1-backup.mjs --backup-dir ... --env production --remote` → **ALL D1 RECONCILIATION CHECKS PASSED (exact canonical SHA-256 match)**. Tables include monitoring tables; `quota_sync_state` id=1 `never_run`; imported maintenance row `enabled:true`, `resumeAt:"2027-01-01T22:30:00.000Z"`. Neon current canonical hash verified equal to the final backup immediately after import (no drift; stable over repeated checks).
+- **Production R2 cache bucket:** `indtec-expo-opennext-cache`, Standard, APAC, created `17:53:40.865Z`. Existing 11 buckets + staging bucket untouched; `dreamresort` D1 untouched.
+- **Config:** `wrangler.jsonc` `env.production` updated locally with real prod D1 UUID in both `DB` and `NEXT_TAG_CACHE_D1` plus `QUOTA_APP_D1_IDS="c8e1631f-c924-4dfe-8418-8317d55e2a0f"`, `QUOTA_APP_SCRIPTS="indtec-expo"`, `QUOTA_APP_BUCKETS="movox-indtecexpo,indtec-expo-opennext-cache"` (committed locally on `migration/cloudflare-d1`; not pushed/merged).
+- **Still NOT done (pending Approval #2):** production Worker build/deploy + production Worker secrets + production cron activation (config only), DNS/custom domains, production smoke tests, turning maintenance OFF after cutover, `main` merge/push, Neon deletion. Owner actions still needed: secret rotation, `CLOUDFLARE_ANALYTICS_API_TOKEN` creation, `www.indtecexpo.com` Vercel project confirmation, `info@indtecexpo.com` MX, `vercel-env-vars.txt` removal.
+
+See `PRODUCTION_DEPLOYMENT_GUIDE.md` §0 for the full Approval #1 record and §7 for the Approval #2 request.

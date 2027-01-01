@@ -1,13 +1,13 @@
 # Rollback Guide — Cloudflare D1 Cutover
 
 **Date:** 2027-01-01
-**Current safety posture:** **Neon is live, untouched and authoritative.** No production cutover, no production D1, no production R2 cache bucket, no DNS changes, no production write freeze, no `main` merge/push have occurred. `main` stays at `7403633`; all migration work is local on `migration/cloudflare-d1`.
+**Current safety posture (2027-01-01 after Phase 12 Approval #1):** **Neon is live and authoritative for all production traffic.** Production public site is currently in maintenance mode on Vercel/Neon (writes stopped). Production D1 `indtec-expo-production` (`c8e1631f-c924-4dfe-8418-8317d55e2a0f`) contains an exact verified copy of the frozen final backup, and production R2 cache bucket `indtec-expo-opennext-cache` exists, but **no production Worker has been deployed**, **no production Worker secrets uploaded**, **no DNS/custom-domain changes** have occurred, **production traffic has NOT been cut over**, and `main` remains at `7403633` (migration work committed locally on `migration/cloudflare-d1` only; not pushed/merged). Neon has only the approved maintenance settings change captured in the final backup.
 
 ---
 
 ## 1. Rollback right now (pre-cutover / staging issues)
 
-Nothing to restore in production data.
+Production traffic has not moved off Vercel/Neon; the public site is intentionally in maintenance mode (Approval #1) until Approval #2. Nothing in production needs to be restored; to reopen on Neon/Vercel instead of proceeding, turn maintenance OFF via the Neon-backed admin (superadmin `/admin` on `app.indtecexpo.com` or `PUT /api/admin/maintenance` with `{enabled:false, ...}`), which resumes the pre-cutover Neon path. Production D1/R2 cache are unused copies/empties and can be left in place (or removed only with explicit owner approval).
 
 - **Vercel/Neon path**: `.env`/Vercel have `DATABASE_DRIVER` unset → app uses Neon (`db.ts` + untouched `db-queries.ts`). `npm run build` remains `next build`; Vercel builds are unaffected (verified green).
 - **Staging Worker issue**: redeploy/rollback the staging Worker version:

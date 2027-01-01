@@ -68,10 +68,36 @@ node scripts/verify-d1-backup.mjs \
 
 ---
 
-## 5. Handling rules & current safety state
+## 5. Phase 12 Approval #1 — final cutover backups & production D1 (2027-01-01)
 
-- **Neon has not been deleted, truncated, or overwritten.** It remains live and authoritative for rollback.
-- Production D1 has **not** been created; no production data has been moved yet.
-- No production write freeze / maintenance window has been initiated.
-- Backups and PII exports must stay outside the repo; `.gitignore` excludes `*.dump`, `*.dump.gz`, `/backups/`, `.env*`, `.dev.vars*`, and private seed data. `database/seed/` contains only a README (no PII).
-- Before Phase 12 cutover, a fresh final `pg_dump` + final delta transfer + integrity re-check must be run inside the approved maintenance window (see `PRODUCTION_DEPLOYMENT_GUIDE.md`).
+Production maintenance was turned ON (`enabled:true`) at `2027-01-01T17:51:54.150Z` (public writes stopped; verified public 307 `/maintenance` HTML / 503 non-HTML, admin hosts exempt). Two final verified backups were taken outside the repo via `scripts/backup-neon.mjs --label final-cutover`:
+
+1. **`final-cutover-2027-01-01T17-52-11-703Z`** (superseded) — single atomic `pg_dump -Fc` 84 KB (22,989 ms), counts 194 / 3 / 161, `allRecordsSha256 = d4adb9ab3324380df2883dc51f4c39de54ff45d4d1cbd5d9ef8d25a5a570287a`. After this backup, an authenticated admin updated maintenance settings in Neon at `17:54:22.434Z` (`siteSettings/maintenance`: `enabled:true`, `resumeAt:"2027-01-01T22:30:00.000Z"`, `updatedAt` updated) — the only post-backup Neon change; all other collection hashes and admin users/sessions were unchanged.
+2. **`final-cutover-2027-01-01T17-55-44-665Z`** (final, current) — taken after confirming Neon stable; single atomic `pg_dump -Fc` 84 KB (22,580 ms), verified restore on vanilla PG18 (custom archive, plain SQL, data-only inserts, `pg_restore --schema=public`, JSONL round-trip all exact), counts:
+   - `records=194` (`articles` 1, `contactMessages` 3, `events` 4, `exhibitorEnquiries` 11, `gallery` 22, `siteSettings` 1, `sponsors` 3, `visitorRegistrations` 149), `admin_users=3`, `admin_sessions=161`
+   - `allRecordsSha256`: `1c6f9f8a3ac05111268d9571a1fdbb796201fc4329ce796f82d96b03cb33c499`
+   - `siteSettings` collection SHA-256: `24ad6219902d56fc33633807e56f23d7bd3c24156418b04b279161d53acd6d85`
+   - `adminUsersSha256`: `5c81ee2eaab7e93c643667803baa32594091650c52c5629ea265c1f68702552e`
+   - `adminSessionsSha256`: `64cae5fc05e8ddbaa0d06353a5d11ddb8c2e61e4296bfbb99e1566cc5982b202`
+   - Verified Neon current canonical hash equals this backup after import (no drift; stable over repeated checks).
+
+**Production D1 imported from final backup:** `indtec-expo-production` (`c8e1631f-c924-4dfe-8418-8317d55e2a0f`, APAC, created `17:53:37.950Z`) — migrations `0001`+`0002` applied, final backup imported (38 statements, 1 chunk, 267 KB, `replace=false`, no errors), then:
+
+```text
+Reconciling D1 target: indtec-expo-production (REMOTE, env=production)
+Counts actual: records=194, admin_users=3, admin_sessions=161
+Expected:      records=194, admin_users=3, admin_sessions=161
+ALL D1 RECONCILIATION CHECKS PASSED (exact canonical SHA-256 match).
+```
+
+Imported maintenance row: `enabled:true`, `resumeAt:"2027-01-01T22:30:00.000Z"`, `updatedAt:"2027-01-01T17:54:22.434Z"`. Production D1 receives no traffic; public production remains in maintenance mode on Vercel/Neon pending Approval #2.
+
+---
+
+## 6. Handling rules & current safety state
+
+- **Neon has not been deleted, truncated, or overwritten.** It remains live and authoritative for rollback; only the approved maintenance settings row was toggled/updated (and captured in the final backup).
+- Production D1 exists with an exact verified copy of the frozen final backup (maintenance `enabled:true`), no production traffic yet; production R2 cache bucket `indtec-expo-opennext-cache` created (Standard, APAC).
+- Production public site is in maintenance mode on Neon/Vercel (writes stopped) until Approval #2 cutover completes.
+- Backups and PII exports must stay outside the repo; `.gitignore` excludes `*.dump`, `*.dump.gz`, `/backups/`, `.env*`, `.dev.vars*`, and private seed data. `database/seed/` contains only a README (no PII). Both `final-cutover-*` backup directories live under `D:\Movox\Backups\indtecexpo\` (ACL-restricted).
+- Never delete the `final-cutover-2027-01-01T17-55-44-665Z` backup or Neon until production validation and explicit owner authorization.

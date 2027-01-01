@@ -115,4 +115,4 @@ Second live sample at 17:33:59Z: D1 read 5,310 / written 1,841; Workers requests
 - D1 `dreamresort` (`254df8d7-1caa-4197-a572-f87b2d5c065c`) — untouched; excluded from any migration/deletion.
 - 11 pre-existing Standard R2 buckets — untouched.
 - Other Workers/custom domains and `movox-admin-api`'s 3 cron triggers — untouched.
-- Production D1 (`indtec-expo-production`) and production R2 cache bucket (`indtec-expo-opennext-cache`) — **not created yet**; require explicit owner approval at Phase 12.
+- Production D1 `indtec-expo-production` (`c8e1631f-c924-4dfe-8418-8317d55e2a0f`, APAC) and production R2 Standard cache bucket `indtec-expo-opennext-cache` (APAC) were created under explicit owner **Phase 12 Approval #1** (2027-01-01), migrated/imported from the final verified backup and integrity-verified exact canonical SHA-256 match. Production D1 receives no traffic and the production Worker is **not deployed** yet (Approval #2 pending). Account plan/spending limits were not changed.
