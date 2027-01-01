@@ -2,7 +2,7 @@
 
 **Date:** 2027-01-01
 **Branch:** `migration/cloudflare-d1` (local-only; based on `main` commit `7403633` — nothing committed/pushed/merged to `main` yet)
-**Status:** **Phase 12 cutover COMPLETE (2027-01-01).** Both owner approvals were granted and executed. Production traffic is served by Cloudflare Worker `indtec-expo` (`a3cf8d9a-7c55-4ae5-a6c0-2c29db3bb0eb`) across `indtecexpo.com`, `www`, `secure`, `app` with D1 `indtec-expo-production` and R2 cache bucket `indtec-expo-opennext-cache`; maintenance was turned OFF at `18:27:13.497Z`; production smoke checks passed; a live encrypted exhibitor enquiry was persisted; production cron ran at `18:30:18.389Z` (`not_configured` pending owner `CLOUDFLARE_ANALYTICS_API_TOKEN`, 9 thresholds seeded, app DB size `491,520/500,000,000` B). `main` is merged/pushed to `origin` (`heymovox/indtecexpo`). **Neon remains live for rollback until the owner explicitly authorizes deletion.**
+**Status:** **Phase 12 cutover COMPLETE + post-cutover actions executed (2027-01-01).** Both owner approvals were granted and executed. Production traffic is served by Cloudflare Worker `indtec-expo` across `indtecexpo.com`, `www`, `secure`, `app` (custom domains + exact-host routes; `workers_dev:false` deployed) with D1 `indtec-expo-production` and R2 cache bucket `indtec-expo-opennext-cache`; maintenance OFF at `18:27:13.497Z`; smoke 38/38 passed; live encrypted exhibitor enquiry persisted (records 195); least-privilege `CLOUDFLARE_ANALYTICS_API_TOKEN` set and production manual sync **`status:"ok"`** at `18:59:11Z`/`19:00:36Z` (0 warnings; D1 16,077 read / 4,219 written; Workers 19,454 req; R2 0.408 GB-mo → 1 rounded → 0 billable; 9 thresholds; 0 alerts); privileged old account token revoked; `ADMIN_SESSION_SECRET` + `UNSUBSCRIBE_SECRET` rotated; authenticated prod admin smoke 15/15 passed twice (temp superadmin cleaned up, 3 users / 161 sessions restored); `vercel-env-vars.txt` moved out of repo; `main` merged/pushed to `origin` (`heymovox/indtecexpo`). **Neon remains live for rollback until the owner explicitly authorizes deletion.**
 
 ---
 
@@ -102,12 +102,15 @@ No other pre-existing application bugs were silently changed.
 - production smoke tests passed, maintenance turned OFF on production D1 (`18:27:13.497Z`); first real encrypted exhibitor enquiry persisted (`EXH-MYDBUQHRNRA2`, records now 195); production cron ran (`18:30:18.389Z`, status `not_configured` pending owner analytics token, 9 thresholds seeded, app DB size persisted);
 - `migration/cloudflare-d1` merged fast-forward into `main` and pushed to `origin` (`heymovox/indtecexpo`) only; secondary `bit` remote untouched.
 
-**Still pending explicit owner authorization / action (NOT performed):**
+**Post-cutover actions done (2027-01-01, owner request):** least-privilege analytics token created + set on production Worker; old over-privileged account token revoked; `ADMIN_SESSION_SECRET` + `UNSUBSCRIBE_SECRET` rotated on production/staging Workers and `.env`; local `ADMIN_PASSWORD` cleared; `vercel-env-vars.txt` moved to ACL-restricted external backup; `workers_dev:false` deployed (`workers.dev` 404); authenticated prod admin smoke 15/15 (temp superadmin removed; 3 users/161 sessions); MX/TXT already present (`mail.indtecexpo.com` priority 10 + SPF).
 
-- deleting Neon, deleting/rotating pre-existing Cloudflare resources, activating paid services, changing spending limits;
-- owner security/ops actions: add `CLOUDFLARE_ANALYTICS_API_TOKEN`, rotate previously exposed secrets, revoke/remove invalid local `CLOUDFLARE_DNS_API_TOKEN`, remove `vercel-env-vars.txt`, `info@indtecexpo.com` MX, optional `workers_dev:false` decision.
+**Still pending explicit owner authorization / external action (NOT performed):**
 
-Neon remains live and authoritative for rollback. Staging-only temporary Workers (`indtec-expo-staging-secure`, `indtec-expo-staging-app`) and temporary QA admin accounts were deleted; staging remains on `workers.dev`. See `PRODUCTION_DEPLOYMENT_GUIDE.md` §0/§0.1 for execution records; `ROLLBACK_GUIDE.md` for post-cutover rollback.
+- deleting Neon (explicit authorization required), deleting/rotating pre-existing Cloudflare resources (`dreamresort`, 11 R2 buckets, `blue-union-7eba`), activating paid services, changing spending limits;
+- external/planned rotations: `DATA_ENCRYPTION_KEY` (needs controlled re-encryption of D1+Neon PII + new backups), `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY`, `RESEND_API_KEY`, Neon credentials (`DATABASE_URL*`), and updating Vercel env vars (no Vercel CLI/token available locally) to match rotated session/unsubscribe secrets before any rollback;
+- optional alert vars (`ALERT_EMAIL_TO`/webhook), mailbox provisioning for `info@indtecexpo.com` on external mail host.
+
+Neon remains live for rollback. Staging-only temporary Workers (`indtec-expo-staging-secure`, `indtec-expo-staging-app`) and temporary QA admin accounts were deleted; staging remains on `workers.dev`. See `PRODUCTION_DEPLOYMENT_GUIDE.md` §0/§0.1/§0.2 for execution records; `ROLLBACK_GUIDE.md` for post-cutover rollback.
 
 ---
 

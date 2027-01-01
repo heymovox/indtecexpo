@@ -39,8 +39,8 @@ Browser ──HTTPS──▶ Cloudflare edge (workers.dev staging / planned indt
 | R2 media bucket `movox-indtecexpo` | Pre-existing, reused (only isolated test key uploaded+deleted) | Same | Existing object storage (~29.7 MB / 30 objects); untouched otherwise |
 | R2 other 11 buckets | Pre-existing | Untouched | Included in account-wide R2 storage/ops budgets |
 | D1 `dreamresort` | Pre-existing, untouched | Untouched | Included in account-wide D1 budgets |
-| Cron triggers | `[]` (off) | **1 trigger `*/15 * * * *` live** — first production run `2027-01-01T18:30:18.389Z` persisted status `not_configured` (analytics token pending) + app DB size, 9 thresholds seeded | Free account limit 5/account; 3 used by `movox-admin-api`, 2 free; uses 1 |
-| Worker | `indtec-expo-staging` | **`indtec-expo` live** (version `a3cf8d9a-7c55-4ae5-a6c0-2c29db3bb0eb`) across 4 custom domains; bundle ~3.54 MiB gzip fits Paid `standard` (Free 3 MiB compressed exceeded — caveat) | Free requests 100k/day; account Paid standard currently (no new spend created) |
+| Cron triggers | `[]` (off) | **1 trigger `*/15 * * * *` live** — first run `2027-01-01T18:30:18.389Z` seeded 9 thresholds + app DB size (`not_configured`); after least-privilege analytics token was set, production manual sync at `18:59:11Z`/`19:00:36Z` returned **`status:"ok"`**, 0 warnings, 0 alerts | Free account limit 5/account; 3 used by `movox-admin-api`, 2 free; uses 1 |
+| Worker | `indtec-expo-staging` | **`indtec-expo` live** across 4 custom domains with `workers_dev:false` (workers.dev 404); bundle ~3.54 MiB gzip fits Paid `standard` (Free 3 MiB compressed exceeded — caveat) | Free requests 100k/day; account Paid standard currently (no new spend created) |
 | Cloudflare GraphQL Analytics | Read-only (owner token) | Same | Free API; 300 queries/5 min/user budget; we use 16 queries per 15-min sync = 64/hour max |
 | Resend email | Off | Optional (owner decision) | Only on alert transitions/test (max 1 summary email per sync); free tier subject to Resend account |
 | Webhook | Off | Optional owner URL | Only on alert transitions/test, max 1 POST per sync |

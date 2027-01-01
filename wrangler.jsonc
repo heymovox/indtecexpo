@@ -59,7 +59,7 @@
     },
     "production": {
       "name": "indtec-expo",
-      "workers_dev": true,
+      "workers_dev": false,
       "preview_urls": false,
       "vars": {
         "DATABASE_DRIVER": "d1",
