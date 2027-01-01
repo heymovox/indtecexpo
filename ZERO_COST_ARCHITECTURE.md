@@ -33,14 +33,14 @@ Browser ──HTTPS──▶ Cloudflare edge (workers.dev staging / planned indt
 | Resource | Staging | Production | Cost posture |
 |---|---|---|---|
 | D1 database `indtec-expo-staging` (`485938c6-...`) | Created, migrated, imported, verified | — | Free-equivalent: 5M reads/day, 100k writes/day, 5 GB storage, 500 MB/DB |
-| D1 `indtec-expo-production` (`c8e1631f-...`) | — | Created (APAC) under Phase 12 Approval #1, migrated/imported/verified; **no traffic / no prod Worker yet** (Approval #2 pending) | Same budgets; account Paid overage billed only if exceeded (monitors alert at 50/70/85/95/100%) |
+| D1 `indtec-expo-production` (`c8e1631f-...`) | — | **Live** (APAC) — serving production traffic since Approval #2 cutover 2027-01-01; `records` 195 after first real encrypted enquiry; first cron persisted app DB size 491,520 B / 500,000,000 B | Same budgets; account Paid overage billed only if exceeded (monitors alert at 50/70/85/95/100%) |
 | R2 cache bucket `indtec-expo-opennext-cache-staging` | Created (Standard) | — | Free tier: 10 GB-month Standard (account-wide) |
-| R2 cache bucket `indtec-expo-opennext-cache` | — | Created (Standard, APAC) under Phase 12 Approval #1; empty/no traffic yet | Same |
+| R2 cache bucket `indtec-expo-opennext-cache` | — | **Live** (Standard, APAC) — bound to production Worker `indtec-expo` | Same |
 | R2 media bucket `movox-indtecexpo` | Pre-existing, reused (only isolated test key uploaded+deleted) | Same | Existing object storage (~29.7 MB / 30 objects); untouched otherwise |
 | R2 other 11 buckets | Pre-existing | Untouched | Included in account-wide R2 storage/ops budgets |
 | D1 `dreamresort` | Pre-existing, untouched | Untouched | Included in account-wide D1 budgets |
-| Cron triggers | `[]` (off) | 1 trigger `*/15 * * * *` | Free account limit 5/account; 3 used by `movox-admin-api`, 2 free; uses 1 |
-| Worker | `indtec-expo-staging` | `indtec-expo` (config ready; **not deployed** until Approval #2) | Free requests 100k/day; account Paid standard currently (no new spend created) |
+| Cron triggers | `[]` (off) | **1 trigger `*/15 * * * *` live** — first production run `2027-01-01T18:30:18.389Z` persisted status `not_configured` (analytics token pending) + app DB size, 9 thresholds seeded | Free account limit 5/account; 3 used by `movox-admin-api`, 2 free; uses 1 |
+| Worker | `indtec-expo-staging` | **`indtec-expo` live** (version `a3cf8d9a-7c55-4ae5-a6c0-2c29db3bb0eb`) across 4 custom domains; bundle ~3.54 MiB gzip fits Paid `standard` (Free 3 MiB compressed exceeded — caveat) | Free requests 100k/day; account Paid standard currently (no new spend created) |
 | Cloudflare GraphQL Analytics | Read-only (owner token) | Same | Free API; 300 queries/5 min/user budget; we use 16 queries per 15-min sync = 64/hour max |
 | Resend email | Off | Optional (owner decision) | Only on alert transitions/test (max 1 summary email per sync); free tier subject to Resend account |
 | Webhook | Off | Optional owner URL | Only on alert transitions/test, max 1 POST per sync |

@@ -100,6 +100,21 @@
           "service": "indtec-expo"
         }
       ],
+      // Production host split (public / gateway / dashboard). Custom Domains
+      // also provision/manage the proxied DNS records and Universal SSL certs.
+      "routes": [
+        { "pattern": "indtecexpo.com", "custom_domain": true, "zone_name": "indtecexpo.com" },
+        { "pattern": "www.indtecexpo.com", "custom_domain": true, "zone_name": "indtecexpo.com" },
+        { "pattern": "secure.indtecexpo.com", "custom_domain": true, "zone_name": "indtecexpo.com" },
+        { "pattern": "app.indtecexpo.com", "custom_domain": true, "zone_name": "indtecexpo.com" },
+        // Exact-host routes take precedence over the pre-existing wildcard zone
+        // route `*.indtecexpo.com/*` -> blue-union-7eba (which otherwise
+        // intercepts www/secure/app ahead of custom domains on subdomains).
+        { "pattern": "indtecexpo.com/*", "zone_name": "indtecexpo.com" },
+        { "pattern": "www.indtecexpo.com/*", "zone_name": "indtecexpo.com" },
+        { "pattern": "secure.indtecexpo.com/*", "zone_name": "indtecexpo.com" },
+        { "pattern": "app.indtecexpo.com/*", "zone_name": "indtecexpo.com" }
+      ],
       "triggers": {
         // ONE cron trigger on production only. Account has 5 cron slots total
         // (3 already used by movox-admin-api -> 2 free; this uses 1).

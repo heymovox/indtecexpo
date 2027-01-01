@@ -1,7 +1,7 @@
 # Monitoring Setup — D1, Workers & R2 Usage Dashboard
 
-**Date:** 2027-01-01
-**Status:** Backend, admin UI and staging validation complete; full Cloudflare Analytics telemetry awaits owner-created `CLOUDFLARE_ANALYTICS_API_TOKEN` (see §8). App DB size monitoring already works without it.
+**Date:** 2027-01-01 (updated after production cutover)
+**Status:** Backend, admin UI, staging validation and production deployment complete (Worker `indtec-expo` live on custom domains, cron `*/15 * * * *` active). First production cron ran `2027-01-01T18:30:18.389Z`: 9 thresholds seeded, `quota_daily_metrics` `d1_app_db_size_bytes` = `491,520 / 500,000,000` B persisted, 0 alerts, `quota_sync_state.status='not_configured'` because **`CLOUDFLARE_ANALYTICS_API_TOKEN` has not yet been created by the owner** (`CLOUDFLARE_ACCOUNT_ID` is already set). App DB size monitoring already works without the token; full GraphQL telemetry/email/webhook alerts activate once the owner sets the token (and optional delivery vars) — see §8.
 
 ---
 

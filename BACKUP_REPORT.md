@@ -94,10 +94,10 @@ Imported maintenance row: `enabled:true`, `resumeAt:"2027-01-01T22:30:00.000Z"`,
 
 ---
 
-## 6. Handling rules & current safety state
+## 6. Handling rules & current safety state (after Approval #2 cutover, 2027-01-01)
 
-- **Neon has not been deleted, truncated, or overwritten.** It remains live and authoritative for rollback; only the approved maintenance settings row was toggled/updated (and captured in the final backup).
-- Production D1 exists with an exact verified copy of the frozen final backup (maintenance `enabled:true`), no production traffic yet; production R2 cache bucket `indtec-expo-opennext-cache` created (Standard, APAC).
-- Production public site is in maintenance mode on Neon/Vercel (writes stopped) until Approval #2 cutover completes.
-- Backups and PII exports must stay outside the repo; `.gitignore` excludes `*.dump`, `*.dump.gz`, `/backups/`, `.env*`, `.dev.vars*`, and private seed data. `database/seed/` contains only a README (no PII). Both `final-cutover-*` backup directories live under `D:\Movox\Backups\indtecexpo\` (ACL-restricted).
-- Never delete the `final-cutover-2027-01-01T17-55-44-665Z` backup or Neon until production validation and explicit owner authorization.
+- **Neon has not been deleted, truncated, or overwritten.** It remains live with the pre-cutover state (maintenance row `enabled:true` captured in the final backup) for rollback; only the approved maintenance settings row was toggled/updated (and captured in the final backup).
+- **Production D1 `indtec-expo-production` is now serving live production traffic** via Worker `indtec-expo` (`a3cf8d9a-7c55-4ae5-a6c0-2c29db3bb0eb`) across its four custom domains, maintenance OFF (`18:27:13.497Z`). The pre-cutover backup `final-cutover-2027-01-01T17-55-44-665Z` remains the exact verified rollback reference; after cutover a real exhibitor enquiry was persisted (`EXH-MYDBUQHRNRA2`, `18:29:39.615Z`, PII encrypted `enc:v1:`) so production D1 counts are now `records=195` (`exhibitorEnquiries` 12), `admin_users=3`, `admin_sessions=161`. Any rollback to Neon must preserve this post-cutover delta (see `ROLLBACK_GUIDE.md` §3 Scenario B).
+- Production R2 cache bucket `indtec-expo-opennext-cache` (Standard, APAC) active; production D1 monitoring tables populated by first cron (`18:30:18.389Z`): 9 thresholds seeded, `d1_app_db_size_bytes` 491,520 B / 500,000,000 B, `quota_sync_state.not_configured` pending owner `CLOUDFLARE_ANALYTICS_API_TOKEN`, 0 alerts.
+- Backups and PII exports must stay outside the repo; `.gitignore` excludes `*.dump`, `*.dump.gz`, `/backups/`, `.env*`, `.dev.vars*`, and private seed data. `database/seed/` contains only a README (no PII). Both `final-cutover-*` backup directories live under `D:\Movox\Backups\indtecexpo\` (ACL-restricted); the canonical pre-cutover backup `canonical-2027-01-01T15-23-11-271Z` is also retained.
+- Never delete the `final-cutover-2027-01-01T17-55-44-665Z` backup, canonical backup, or Neon until production validation and explicit owner authorization.

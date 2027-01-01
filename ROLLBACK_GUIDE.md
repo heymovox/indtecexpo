@@ -1,15 +1,17 @@
 # Rollback Guide — Cloudflare D1 Cutover
 
 **Date:** 2027-01-01
-**Current safety posture (2027-01-01 after Phase 12 Approval #1):** **Neon is live and authoritative for all production traffic.** Production public site is currently in maintenance mode on Vercel/Neon (writes stopped). Production D1 `indtec-expo-production` (`c8e1631f-c924-4dfe-8418-8317d55e2a0f`) contains an exact verified copy of the frozen final backup, and production R2 cache bucket `indtec-expo-opennext-cache` exists, but **no production Worker has been deployed**, **no production Worker secrets uploaded**, **no DNS/custom-domain changes** have occurred, **production traffic has NOT been cut over**, and `main` remains at `7403633` (migration work committed locally on `migration/cloudflare-d1` only; not pushed/merged). Neon has only the approved maintenance settings change captured in the final backup.
+**Current safety posture (2027-01-01 after Phase 12 Approval #2 cutover):** **Production traffic is served by Cloudflare Worker `indtec-expo` (version `a3cf8d9a-7c55-4ae5-a6c0-2c29db3bb0eb`) backed by D1 `indtec-expo-production` (`c8e1631f-c924-4dfe-8418-8317d55e2a0f`) and R2 cache bucket `indtec-expo-opennext-cache`** across `indtecexpo.com`, `www.indtecexpo.com`, `secure.indtecexpo.com`, `app.indtecexpo.com`; maintenance is OFF on production D1 (`18:27:13.497Z`); production is receiving real writes (first live exhibitor enquiry `EXH-MYDBUQHRNRA2` at `18:29:39.615Z`, PII encrypted). `main` is merged/pushed to `origin` (`heymovox/indtecexpo`). **Neon remains live and untouched/live for rollback** (maintenance row `enabled:true` captured in final backup `final-cutover-2027-01-01T17-55-44-665Z`); Neon has **not** been deleted. Old Vercel DNS records for the four hosts were deleted by the owner and replaced by Cloudflare-managed custom-domain records. `blue-union-7eba` wildcard route/Worker was left untouched; our Worker also has exact-host routes for all four hosts.
 
 ---
 
-## 1. Rollback right now (pre-cutover / staging issues)
+## 1. Rollback before/if cutover is reverted (current production is ON Worker/D1)
 
-Production traffic has not moved off Vercel/Neon; the public site is intentionally in maintenance mode (Approval #1) until Approval #2. Nothing in production needs to be restored; to reopen on Neon/Vercel instead of proceeding, turn maintenance OFF via the Neon-backed admin (superadmin `/admin` on `app.indtecexpo.com` or `PUT /api/admin/maintenance` with `{enabled:false, ...}`), which resumes the pre-cutover Neon path. Production D1/R2 cache are unused copies/empties and can be left in place (or removed only with explicit owner approval).
+Production was cut over to Worker/D1 under Approval #2; to roll back to Vercel/Neon use §3 Scenario A/B below (DNS/custom domain reversion + Neon maintenance OFF + D1 delta if preserving post-cutover writes). Details of the pre-cutover DNS targets observed during cutover:
+- `www.indtecexpo.com`, `app.indtecexpo.com`, `secure.indtecexpo.com` previously **CNAME** → `93f17c4c6bc393b2.vercel-dns-017.com` (DNS-only, not proxied — proxying would hit the existing wildcard route `*.indtecexpo.com/*` → `blue-union-7eba` which lacks a fetch handler).
+- `indtecexpo.com` apex previously **A** → Vercel apex addresses observed `64.29.17.1`/`216.198.79.1` (and earlier `64.29.17.65`/`216.198.79.65`); confirm current Vercel project domain targets in the Vercel dashboard before recreating.
 
-- **Vercel/Neon path**: `.env`/Vercel have `DATABASE_DRIVER` unset → app uses Neon (`db.ts` + untouched `db-queries.ts`). `npm run build` remains `next build`; Vercel builds are unaffected (verified green).
+- **Vercel/Neon path**: `.env`/Vercel have `DATABASE_DRIVER` unset → app uses Neon (`db.ts` + untouched `db-queries.ts`). `npm run build` remains `next build`; Vercel project `movo-x2/indtecexpo` remains available; `main` now contains the migration branch (Vercel builds still default to Neon when `DATABASE_DRIVER` is unset).
 - **Staging Worker issue**: redeploy/rollback the staging Worker version:
   ```bash
   node node_modules/wrangler/bin/wrangler.js rollback --env staging
@@ -33,13 +35,18 @@ Production traffic has not moved off Vercel/Neon; the public site is intentional
 
 ## 3. Production rollback after cutover
 
-### Scenario A — cutover just happened, little/no post-cutover writes on D1
+**Important current-state note:** the four hosts currently use Cloudflare Worker custom domains + exact-host routes, and the old Vercel DNS records were deleted. Rolling back requires recreating DNS records (DNS-only to avoid the `blue-union-7eba` wildcard route) or detaching the custom domains/routes first. The Wrangler OAuth token / `cfat_` token in local `.env` do not have working Zone DNS write permissions; DNS changes can be done via the Cloudflare dashboard (or a fresh User API token with Zone DNS Edit). DNS changes require the owner's explicit approval/action.
 
-1. Enable/keep maintenance ON on the production Worker (admin host is exempt) so no new writes land.
-2. Switch production traffic (`indtecexpo.com`, `www.indtecexpo.com`, `secure.indtecexpo.com`, `app.indtecexpo.com` DNS/routes) back to the existing **Vercel/Neon** deployment. DNS changes require the owner's explicit approval/action.
-3. On the Neon-backed Vercel admin, verify maintenance state: if the maintenance row in Neon was flipped ON before the freeze, an admin on `app.indtecexpo.com` (Vercel) can toggle maintenance OFF via `/admin` (superadmin) or `/api/admin/maintenance` PUT. If Neon maintenance row was never changed, it is already OFF.
-4. Verify `/`, `/events/hosur`, `/visitors/register`, admin login on Vercel + form persistence into Neon; confirm canonical row counts/hashes match the pre-cutover Neon state.
-5. Keep D1 export as an archive in case any post-cutover row existed; do not delete Neon.
+### Scenario A — preserve minimal/no post-cutover writes (current cutover has at least one real enquiry `EXH-MYDBUQHRNRA2`, so read Scenario B before discarding data)
+
+1. Stop writes on production D1: enable maintenance ON on production D1 (`siteSettings/maintenance.enabled=true`) or via production admin; admin hosts are exempt.
+2. Detach Worker traffic / switch DNS back to Vercel (owner approval required):
+   - In Cloudflare dashboard → Workers Routes / Custom Domains: remove/disconnect `indtec-expo` custom domains and the four exact-host routes (`indtecexpo.com/*`, `www.indtecexpo.com/*`, `secure.indtecexpo.com/*`, `app.indtecexpo.com/*`) — leave `*.indtecexpo.com/*` → `blue-union-7eba` untouched.
+   - Recreate DNS records for the four hosts pointing back to Vercel **DNS-only** (not proxied): `www`/`app`/`secure` CNAME → `93f17c4c6bc393b2.vercel-dns-017.com` (or what Vercel project `movo-x2/indtecexpo` currently shows in Domains); apex `indtecexpo.com` A → Vercel apex targets (confirm in Vercel dashboard; observed `64.29.17.1`/`216.198.79.1`). Do not proxy them while the blue-union wildcard route exists, or subdomains will hit `blue-union-7eba` (500).
+   - Alternatively keep Cloudflare-proxied records and remove proxy only if the conflicting wildcard route is removed with owner approval.
+3. On the Neon-backed Vercel admin, the maintenance row in Neon is currently `enabled:true` (from the freeze); once traffic resolves to Vercel, superadmin can toggle maintenance OFF via `/admin` or `PUT /api/admin/maintenance`.
+4. Verify `/`, `/events/hosur`, `/visitors/register`, admin login on Vercel + form persistence into Neon; confirm canonical row counts/hashes match the pre-cutover Neon state if no post-cutover delta was merged.
+5. Keep D1 export as an archive; do not delete Neon or D1.
 
 ### Scenario B — production writes occurred on D1 and must be preserved back into Neon
 

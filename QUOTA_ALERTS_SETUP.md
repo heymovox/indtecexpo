@@ -1,7 +1,7 @@
 # Quota Alerts Setup — Thresholds, Hysteresis, Cron & Notifications
 
-**Date:** 2027-01-01
-**Status:** Implemented and verified in unit tests + remote staging + local workerd cron. External email/webhook delivery is intentionally **not** configured on staging; staging test alert correctly recorded `missing_resend_api_key` / `not_configured`.
+**Date:** 2027-01-01 (updated after production cutover)
+**Status:** Implemented and verified in unit tests + remote staging + local workerd cron + production cron. Production Worker `indtec-expo` is live on custom domains with cron `*/15 * * * *`; first production cron ran `2027-01-01T18:30:18.389Z` and wrote `quota_sync_state.status='not_configured'` (missing owner `CLOUDFLARE_ANALYTICS_API_TOKEN`), seeded 9 thresholds, persisted `d1_app_db_size_bytes` `491,520 / 500,000,000` B, 0 alerts. External email/webhook delivery was intentionally **not** configured on staging (staging test alert recorded `missing_resend_api_key` / `not_configured`); production Worker has `RESEND_API_KEY` + `NOTIFICATION_FROM` + `CLOUDFLARE_ACCOUNT_ID` set, but email/quota alerts need `CLOUDFLARE_ANALYTICS_API_TOKEN` (and optionally `ALERT_EMAIL_TO` / webhook vars) from the owner to activate full telemetry.
 
 ---
 

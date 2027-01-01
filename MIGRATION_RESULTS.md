@@ -1,8 +1,8 @@
-# Migration Results — Staging Validation & Phase 12 Approval #1 Evidence
+# Migration Results — Staging Validation & Production Cutover Evidence
 
-**Date:** 2027-01-01
-**Repository branch:** `migration/cloudflare-d1` (local-only; no commits/pushes/merges to `main`; `main` stays at `7403633`).
-**Production status:** **Phase 12 Approval #1 executed; production traffic is NOT cut over.** Production is currently in maintenance mode on Vercel/Neon (public writes stopped); final verified backup taken; production D1 `indtec-expo-production` and R2 cache bucket `indtec-expo-opennext-cache` created, migrated/imported and integrity-verified exact match; production D1 receives no traffic. Production Worker deployment, DNS/custom domains and `main` merge remain **blocked pending Approval #2**. Neon remains live and authoritative. Evidence in §§1–5 is from local tests, local workerd preview and remote staging; §6 records Approval #1 production steps.
+**Date:** 2027-01-01 (cutover completed 2027-01-01; updated after Approval #2)
+**Repository branch:** `migration/cloudflare-d1` — merged fast-forward into `main` and pushed to `origin` (`heymovox/indtecexpo`) after validation; `main` base was `7403633`.
+**Production status:** **Phase 12 cutover COMPLETE.** Both owner approvals were granted and executed. Production public/admin/gateway hosts (`indtecexpo.com`, `www`, `secure`, `app`) are served by Cloudflare Worker `indtec-expo` (version `a3cf8d9a-7c55-4ae5-a6c0-2c29db3bb0eb`) backed by D1 `indtec-expo-production` (`c8e1631f-c924-4dfe-8418-8317d55e2a0f`) and R2 cache bucket `indtec-expo-opennext-cache`; maintenance was turned OFF on production D1 at `18:27:13.497Z`. Production smoke checks passed; the first real post-cutover exhibitor enquiry was encrypted and persisted on D1 at `18:29:39Z` (`records` now 195, `exhibitorEnquiries` 12, `admin_users` 3, `admin_sessions` 161; kept as real data). Production cron ran at `18:30:18.389Z` (`not_configured` pending owner `CLOUDFLARE_ANALYTICS_API_TOKEN`, 9 thresholds seeded, live app DB size `491,520 / 500,000,000` B persisted). Neon remains live (untouched except the approved maintenance row captured in the final backup) for rollback until explicitly authorized for deletion. Evidence in §§1–5 is from local/remote staging; §6 records Approval #1; §7 records Approval #2 cutover.
 
 ---
 
@@ -22,7 +22,7 @@
 | Cleanup + canonical reconciliation | Complete; exact SHA-256 match; temp workers & QA users removed |
 | Documentation (10 root docs) | Complete (this set) |
 | **Phase 12 Approval #1 (maintenance ON, final backup, prod D1 + R2 cache created, migrate/import/integrity)** | **Complete 2027-01-01** — exact canonical SHA-256 match; public in maintenance awaiting Approval #2 |
-| **Phase 12 Approval #2 (prod Worker deploy, DNS/custom domains, main merge/push)** | **BLOCKED pending explicit owner approval** |
+| **Phase 12 Approval #2 (prod Worker deploy, secrets, custom domains/DNS, smoke tests, maintenance OFF, cron, main merge/push)** | **Complete 2027-01-01** — Worker version `a3cf8d9a-7c55-4ae5-a6c0-2c29db3bb0eb`, 4 custom domains + exact-host routes live, production live & verified, first live encrypted enquiry persisted, cron ran 18:30:18Z, `main` merged/pushed to origin |
 
 ---
 
@@ -149,4 +149,26 @@ Owner explicitly approved Approval #1 only ("execute Approval #1 now"): enable p
 - **Config:** `wrangler.jsonc` `env.production` updated locally with real prod D1 UUID in both `DB` and `NEXT_TAG_CACHE_D1` plus `QUOTA_APP_D1_IDS="c8e1631f-c924-4dfe-8418-8317d55e2a0f"`, `QUOTA_APP_SCRIPTS="indtec-expo"`, `QUOTA_APP_BUCKETS="movox-indtecexpo,indtec-expo-opennext-cache"` (committed locally on `migration/cloudflare-d1`; not pushed/merged).
 - **Still NOT done (pending Approval #2):** production Worker build/deploy + production Worker secrets + production cron activation (config only), DNS/custom domains, production smoke tests, turning maintenance OFF after cutover, `main` merge/push, Neon deletion. Owner actions still needed: secret rotation, `CLOUDFLARE_ANALYTICS_API_TOKEN` creation, `www.indtecexpo.com` Vercel project confirmation, `info@indtecexpo.com` MX, `vercel-env-vars.txt` removal.
 
-See `PRODUCTION_DEPLOYMENT_GUIDE.md` §0 for the full Approval #1 record and §7 for the Approval #2 request.
+See `PRODUCTION_DEPLOYMENT_GUIDE.md` §0 for the full Approval #1 record and §7 for post-cutover owner actions.
+
+---
+
+## 7. Phase 12 Approval #2 execution record (2027-01-01) — production cutover complete
+
+Owner explicitly granted Approval #2 ("Approval #2 granted — proceed with cutover").
+
+- **Production Worker:** deployed `indtec-expo` (`https://indtec-expo.srinaththedudes.workers.dev`), final version `a3cf8d9a-7c55-4ae5-a6c0-2c29db3bb0eb` (created `18:26:43.102Z`), bundle `14832.04 KiB / gzip 3629.04 KiB`; bindings verified (`DB`/`NEXT_TAG_CACHE_D1` = `indtec-expo-production`, `NEXT_INC_CACHE_R2_BUCKET` = `indtec-expo-opennext-cache`, `WORKER_SELF_REFERENCE` = `indtec-expo`, `ASSETS`, `DATABASE_DRIVER=d1`, `NEXTJS_ENV=production`, `QUOTA_APP_D1_IDS=c8e1631f-c924-4dfe-8418-8317d55e2a0f`, `QUOTA_APP_SCRIPTS=indtec-expo`, `QUOTA_APP_BUCKETS=movox-indtecexpo,indtec-expo-opennext-cache`); trigger `*/15 * * * *`.
+- **Production secrets (names only):** `DATA_ENCRYPTION_KEY`, `ADMIN_SESSION_SECRET`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `UNSUBSCRIBE_SECRET`, `RESEND_API_KEY`, `NOTIFICATION_FROM`, `EMAIL_SITE_URL`, `CLOUDFLARE_ACCOUNT_ID`. Not set: `CLOUDFLARE_ANALYTICS_API_TOKEN` (owner action pending); `ADMIN_PASSWORD`/`ADMIN_EMAIL`/`DATABASE_URL*` deliberately excluded.
+- **Custom domains & DNS:** owner deleted the old Vercel DNS records for `indtecexpo.com` (A) and `www`/`app`/`secure` (CNAME to `vercel-dns-017.com`). `wrangler deploy --env production` then attached custom domains; all four Worker custom domain records are `enabled:true` with Cloudflare certs and resolve to Cloudflare proxy IPs (`104.21.3.98` / `172.67.153.126`). The owner-provided account API token (`cfat_…`) was found to have only Account-level DNS Settings/Account Tokens/Analytics permissions (no Zone DNS), so it could not be used; it remains only in local `.env` (gitignored) and should be revoked/removed by owner.
+- **Wildcard route conflict:** an existing zone route `*.indtecexpo.com/*` → `blue-union-7eba` (no `fetch()` handler; threw 500) intercepted `www`/`secure`/`app` ahead of custom domains (apex unaffected). Added exact-host routes in `wrangler.jsonc` `env.production.routes` → `indtec-expo` (`indtecexpo.com/*`, `www.indtecexpo.com/*`, `secure.indtecexpo.com/*`, `app.indtecexpo.com/*`) alongside the 4 `custom_domain` entries; redeploy succeeded. `blue-union-7eba` Worker/route left untouched. After this all four hosts served via Worker (`cf-ray`, no `x-vercel-id`) while maintenance was ON.
+- **Maintenance OFF:** production D1 maintenance row updated to `enabled:false` at `2027-01-01T18:27:13.497Z` (preserving `headline`, `message`, `resumeAt:"2027-01-01T22:30:00.000Z"`, `createdAt`; updated `updatedAt`/`updated_at`). Public `www /` returned 200 via Worker immediately.
+- **Production smoke tests (all core checks passed):**
+  - `www /` 200 title `INDTEC EXPO 2027`, security headers (DENY/nosniff/CSP/HSTS), `cf-ray` present/no Vercel; `/events`, `/gallery`, `/blog`, `/visitors/register`, `/floor-plan`, `/about`, `/contact`, `/exhibitors` 200; Next static asset 200; `/robots.txt` 200.
+  - `/events/hosur` → 200 showing D1 dates **`26–29 Mar 2027`** (no static `12–15`).
+  - `/maintenance` while OFF → redirect `/`; public `www`/apex `/admin*` + `/api/admin/*` → 404; apex `/` → 200 directly (no Vercel 308).
+  - `secure` `/admin/login` 200, `/admin` → redirect `/admin/login`, `/api/admin/system-usage` 404, `POST /api/admin/login` bad Origin → 403.
+  - `app` `/api/admin/me`, `/api/admin/system-usage`, `/api/admin/system-alerts` unauth → 401; `/admin`, `/admin/system-usage`, `/admin/login` → redirect `https://secure.indtecexpo.com/admin/login...`.
+  - `www GET /api/unsubscribe` → 405.
+- **Live write observed:** real exhibitor enquiry `EXH-MYDBUQHRNRA2` created `2027-01-01T18:29:39.615Z` on production D1 (`stage:"new"`), PII fields (`contactPerson`, `designation`, `phone`, `email`) stored as `enc:v1:`; no plaintext PII-like fields. Post-cutover counts: `records` **195** (`exhibitorEnquiries` **12**, all other collections unchanged), `admin_users` **3**, `admin_sessions` **161**. Enquiry kept.
+- **Production cron/monitoring:** first cron at `2027-01-01T18:30:18.389Z` wrote `quota_sync_state.status='not_configured'` (error message names missing `CLOUDFLARE_ANALYTICS_API_TOKEN`), seeded 9 `quota_thresholds`, persisted `quota_daily_metrics` `d1_app_db_size_bytes` (`used=491520`, `quota=500000000`, `period_key=2027-01-01`), 0 alerts. Full GraphQL telemetry awaits owner analytics token.
+- **Repo:** docs/config committed locally on `migration/cloudflare-d1`, merged fast-forward into `main`, and pushed to `origin` (`heymovox/indtecexpo`) `main` (secondary remote `bit` untouched). Owner requested no Neon deletion yet; Neon retained live for rollback. Remaining owner actions: `CLOUDFLARE_ANALYTICS_API_TOKEN`, rotate exposed secrets, remove/revoke unused account DNS token + delete local `.env` entry, remove/secure `vercel-env-vars.txt`, `www.indtecexpo.com` Vercel project confirmation (project `movo-x2/indtecexpo`, deployment `EdJqegsRdVmfbYs3NwTg8NNsfn5j`), `info@indtecexpo.com` + MX, optional `workers_dev:false` decision.
