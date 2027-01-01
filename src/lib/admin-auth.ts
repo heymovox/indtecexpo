@@ -28,12 +28,20 @@ import {
   revokeSessionsForAdmin,
 } from "@/lib/admin-db";
 import { roleAtLeast, type AdminRole } from "@/lib/db-queries";
-import { ADMIN_COOKIE_DOMAIN } from "@/config/hosts";
+import {
+  SESSION_TTL_MS,
+  createSessionToken,
+  readSessionToken,
+} from "@/lib/session-cookie";
 
 export type { AdminRole } from "@/lib/db-queries";
-
-export const ADMIN_SESSION_COOKIE = "indtec_admin_session";
-const SESSION_TTL_MS = 1000 * 60 * 60 * 8;
+export {
+  ADMIN_SESSION_COOKIE,
+  readSessionToken,
+  sessionCookieOptions,
+  sessionCookieOptionsForHost,
+  verifySessionToken,
+} from "@/lib/session-cookie";
 
 /** Identity attached to a valid session. */
 export interface AdminIdentity {
@@ -41,27 +49,6 @@ export interface AdminIdentity {
   email: string;
   name: string | null;
   role: AdminRole;
-}
-
-function requiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(
-      `Missing required environment variable ${name}. See .env.example.`,
-    );
-  }
-  return value;
-}
-
-function secret(): Buffer {
-  return crypto
-    .createHash("sha256")
-    .update(requiredEnv("ADMIN_SESSION_SECRET"))
-    .digest();
-}
-
-function sign(value: string): string {
-  return crypto.createHmac("sha256", secret()).update(value).digest("base64url");
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -142,31 +129,8 @@ export async function issueSession(
     ip: meta.ip ?? null,
   });
 
-  const payload = `${sessionId}.${expiresAt.getTime()}`;
-  const token = Buffer.from(`${payload}.${sign(payload)}`).toString("base64url");
+  const token = createSessionToken(sessionId, expiresAt.getTime());
   return { token, expiresAt };
-}
-
-/** Reads the session id out of a cookie without touching the database. */
-export function readSessionToken(token: string | undefined | null): string | null {
-  if (!token) return null;
-  try {
-    const decoded = Buffer.from(token, "base64url").toString("utf8");
-    const [sessionId, expiresRaw, signature] = decoded.split(".");
-    if (!sessionId || !expiresRaw || !signature) return null;
-    const expected = sign(`${sessionId}.${expiresRaw}`);
-    if (!safeEqual(signature, expected)) return null;
-    const expires = Number(expiresRaw);
-    if (!Number.isFinite(expires) || expires < Date.now()) return null;
-    return sessionId;
-  } catch {
-    return null;
-  }
-}
-
-/** Stateless check used by edge middleware, where no database call is made. */
-export function verifySessionToken(token: string | undefined | null): boolean {
-  return readSessionToken(token) !== null;
 }
 
 /** Full check: signature, then the session row and account state. */
@@ -248,9 +212,18 @@ export async function authenticateAdmin(
 
   const total = await countAdminUsers();
   if (total === 0) {
+    // Verify the supplied credentials against ADMIN_EMAIL / ADMIN_PASSWORD
+    // BEFORE writing anything to the database. Otherwise any unauthenticated
+    // request hitting a fresh empty `admin_users` table would cause a superadmin
+    // row insert even when the supplied password is wrong.
+    const envEmail = process.env.ADMIN_EMAIL ?? "";
+    const envPassword = process.env.ADMIN_PASSWORD ?? "";
+    if (!envEmail || !envPassword) return null;
+    if (!safeEqual(normalized, normalizeEmail(envEmail))) return null;
+    if (!safeEqual(password, envPassword)) return null;
+
     const seeded = await bootstrapFromEnv();
     if (!seeded) return null;
-    // Verify the supplied password actually matches what we seeded.
     if (!safeEqual(normalized, normalizeEmail(seeded.email))) return null;
     if (!safeEqual(password, process.env.ADMIN_PASSWORD ?? "")) return null;
     return seeded;
@@ -269,14 +242,16 @@ export async function authenticateAdmin(
   return { id: user.id, email: user.email, name: user.name, role: user.role };
 }
 
-/** A valid hash of a random value, used to equalise timing on unknown emails. */
-const DUMMY_HASH = (() => {
-  try {
-    return hashPassword(crypto.randomBytes(16).toString("base64"));
-  } catch {
-    return "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAA";
-  }
-})();
+/**
+ * A valid hash of a random value, used to equalise timing on unknown emails.
+ *
+ * Precomputed constant on purpose: the previous `hashPassword(randomBytes(16))`
+ * IIFE ran scrypt (~41 ms CPU) on every cold isolate before handling a single
+ * request. A fixed non-credential hash has identical timing properties because
+ * verification always performs one real scrypt derivation against it.
+ */
+const DUMMY_HASH =
+  "scrypt$16384$8$1$hy8A2Dk7ezDz+JuLY7MSXg==$MQYCfKT9ZYLXxrOwSfRg7Op310DRlCSzVY+6Pqs+1YEV52hFrrOm7+xk9wKvgpil7EhIQ6EDxj2GcU+Q87Ii5Q==";
 
 /* ------------------------------- roles --------------------------------- */
 
@@ -287,25 +262,3 @@ export function canAccess(
   return identity !== null && roleAtLeast(identity.role, minimum);
 }
 
-/**
- * Session cookie options.
- *
- * `domain` is what makes the gateway handover work: login happens on
- * secure.indtecexpo.com and the dashboard lives on app.indtecexpo.com, so a
- * host-only cookie would never reach the dashboard. Setting the parent domain
- * scopes the cookie to INDTEC and its subdomains only.
- *
- * The attribute is omitted entirely outside production. A cookie with a domain
- * that does not match the current host is rejected outright, which would log
- * every developer out on localhost and admin.localhost.
- */
-const isProd = process.env.NODE_ENV === "production";
-
-export const sessionCookieOptions = {
-  httpOnly: true,
-  sameSite: "lax" as const,
-  secure: isProd,
-  path: "/",
-  ...(isProd ? { domain: ADMIN_COOKIE_DOMAIN } : {}),
-  maxAge: SESSION_TTL_MS / 1000,
-};

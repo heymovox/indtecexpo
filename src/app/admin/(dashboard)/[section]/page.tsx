@@ -54,13 +54,25 @@ function resolveSection(slug: string) {
   const section = adminConfig.sections.find(
     (item) => item.id === slug || hrefSegment(item.href) === slug,
   );
-  if (!section || section.id === "dashboard") return null;
+  if (
+    !section ||
+    section.id === "dashboard" ||
+    section.id === "system-usage" ||
+    section.id === "system-alerts"
+  ) {
+    return null;
+  }
   return section;
 }
 
 export function generateStaticParams(): SectionParam[] {
   return adminConfig.sections
-    .filter((section) => section.id !== "dashboard")
+    .filter(
+      (section) =>
+        section.id !== "dashboard" &&
+        section.id !== "system-usage" &&
+        section.id !== "system-alerts",
+    )
     .flatMap((section) => [
       { section: section.id },
       { section: hrefSegment(section.href) },

@@ -1,0 +1,106 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Custom entry: re-exports OpenNext's .open-next/worker.js fetch handler and
+  // adds the `scheduled` cron handler for quota monitoring. Build with `npm run build:cf`.
+  "main": "worker.ts",
+  "name": "indtec-expo",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  // Intentionally NO top-level `DATABASE_DRIVER` or top-level D1/R2 bindings:
+  // local `next build` / Vercel default to Neon (`DATABASE_DRIVER` unset) and
+  // nobody can accidentally `wrangler deploy` a half-configured default env.
+  "env": {
+    "staging": {
+      "name": "indtec-expo-staging",
+      "workers_dev": true,
+      "preview_urls": false,
+      "vars": {
+        "DATABASE_DRIVER": "d1",
+        "NEXTJS_ENV": "production"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "indtec-expo-staging",
+          "database_id": "485938c6-e696-4358-8d73-dc7edc8f4b6b"
+        },
+        {
+          // OpenNext d1NextTagCache binding -> SAME physical D1 database as DB.
+          "binding": "NEXT_TAG_CACHE_D1",
+          "database_name": "indtec-expo-staging",
+          "database_id": "485938c6-e696-4358-8d73-dc7edc8f4b6b"
+        }
+      ],
+      "r2_buckets": [
+        {
+          // Dedicated Standard R2 bucket for OpenNext incremental cache
+          // (separate from the media R2 bucket `movox-indtecexpo`).
+          "binding": "NEXT_INC_CACHE_R2_BUCKET",
+          "bucket_name": "indtec-expo-opennext-cache-staging"
+        }
+      ],
+      "services": [
+        {
+          // Required by OpenNext `memoryQueue` (in-memory ISR revalidation calls).
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "indtec-expo-staging"
+        }
+      ],
+      "triggers": {
+        // Staging cron stays OFF outside explicit temporary cron tests.
+        "crons": []
+      }
+    },
+    "production": {
+      "name": "indtec-expo",
+      "workers_dev": true,
+      "preview_urls": false,
+      "vars": {
+        "DATABASE_DRIVER": "d1",
+        "NEXTJS_ENV": "production"
+        // PRODUCTION ONLY (set ONLY after explicit owner approval at Phase 12):
+        //   ADMIN_COOKIE_DOMAIN is NOT required here because src/config/hosts.ts
+        //   already uses ".indtecexpo.com" for production hosts and host-only
+        //   cookies elsewhere. Keep DATABASE_DRIVER="d1" for Workers prod cutover.
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "indtec-expo-production",
+          // PLACEHOLDER — replace with the REAL production database_id created
+          // during Phase 12 AFTER explicit owner approval. Never deploy
+          // env.production with this placeholder UUID.
+          "database_id": "00000000-0000-0000-0000-000000000000"
+        },
+        {
+          "binding": "NEXT_TAG_CACHE_D1",
+          "database_name": "indtec-expo-production",
+          "database_id": "00000000-0000-0000-0000-000000000000"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "NEXT_INC_CACHE_R2_BUCKET",
+          "bucket_name": "indtec-expo-opennext-cache"
+        }
+      ],
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "indtec-expo"
+        }
+      ],
+      "triggers": {
+        // ONE cron trigger on production only. Account has 5 cron slots total
+        // (3 already used by movox-admin-api -> 2 free; this uses 1).
+        "crons": ["*/15 * * * *"]
+      }
+    }
+  }
+}

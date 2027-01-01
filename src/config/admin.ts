@@ -3,7 +3,7 @@ export const adminConfig = {
   loginPath: "/admin/login",
   /**
    * Sidebar groups, in display order. Every section belongs to exactly one.
-   * A superadmin sees 14 sections, which is a long flat list, so the nav is
+   * A superadmin sees 17 sections, which is a long flat list, so the nav is
    * split into five labelled groups instead.
    */
   navGroups: [
@@ -36,6 +36,8 @@ export const adminConfig = {
     { id: "messages", label: "Contact Messages", group: "leads", href: "/admin/contact-messages", icon: "mail", roles: ["admin", "superadmin"] },
     { id: "settings", label: "Settings", group: "system", href: "/admin/settings", icon: "settings", roles: ["staff", "admin", "superadmin"] },
     { id: "users", label: "Users", group: "system", href: "/admin/users", icon: "users", roles: ["superadmin"] },
+    { id: "system-usage", label: "System Usage", group: "system", href: "/admin/system-usage", icon: "gauge", roles: ["admin", "superadmin"] },
+    { id: "system-alerts", label: "System Alerts", group: "system", href: "/admin/system-alerts", icon: "bell", roles: ["admin", "superadmin"] },
   ],
   kanbanColumns: [
     { id: "new", label: "New", color: "#1470DC" },

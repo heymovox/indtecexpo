@@ -35,20 +35,27 @@ import {
 } from "@/types/maintenance";
 import { encryptPii, decryptPii } from "@/lib/protection";
 import { publicMediaUrl } from "@/lib/media";
+import * as pgQueries from "@/lib/db-queries";
+import * as d1Queries from "@/lib/db-queries-d1";
 import {
-  DELETE_BY_ID,
-  INSERT,
-  SELECT_ALL,
-  SELECT_BY_ID,
-  SELECT_BY_SLUG,
-  UPDATE_BY_ID,
   insertParams,
   rowToRecord,
   rowsToRecords,
   toColumns,
   updateParams,
-  type SqlExecutor,
 } from "@/lib/db-queries";
+import {
+  createD1Executor,
+  getD1Binding,
+  isD1Driver,
+  type SqlExecutor,
+} from "@/lib/d1";
+
+type SqlSet = typeof pgQueries;
+
+function Q(): SqlSet {
+  return (isD1Driver() ? d1Queries : pgQueries) as SqlSet;
+}
 
 export type Collection =
   | "exhibitorEnquiries"
@@ -72,7 +79,8 @@ export interface StoredRecord {
   [key: string]: unknown;
 }
 
-let cached: SqlExecutor | null = null;
+let cachedNeonDriver: SqlExecutor | null = null;
+let cachedD1Driver: { db: unknown; exec: SqlExecutor } | null = null;
 
 /*
  * Read-through guard around the Neon HTTP driver.
@@ -99,7 +107,16 @@ const OUTAGE_COOLDOWN_MS = 60_000;
 const QUOTA_COOLDOWN_MS = 10 * 60_000;
 const MAX_CACHED_READS = 500;
 
-const SELECT_STATEMENTS = new Set([SELECT_ALL, SELECT_BY_ID, SELECT_BY_SLUG]);
+const PG_SELECT_STATEMENTS = new Set([
+  pgQueries.SELECT_ALL,
+  pgQueries.SELECT_BY_ID,
+  pgQueries.SELECT_BY_SLUG,
+]);
+const D1_SELECT_STATEMENTS = new Set([
+  d1Queries.SELECT_ALL,
+  d1Queries.SELECT_BY_ID,
+  d1Queries.SELECT_BY_SLUG,
+]);
 
 const readCache = new Map<string, { at: number; rows: Record<string, unknown>[] }>();
 const inflightReads = new Map<string, Promise<Record<string, unknown>[]>>();
@@ -108,9 +125,11 @@ let readCircuitOpenUntil = 0;
 
 function bumpCollectionVersion(collection: string): void {
   collectionVersions.set(collection, (collectionVersions.get(collection) ?? 0) + 1);
-  const prefix = `${collection}|`;
+  // Cache keys are `${base.tag}|${collection}|${text}|...` (see executor.query).
   for (const key of readCache.keys()) {
-    if (key.startsWith(prefix)) readCache.delete(key);
+    if (key.startsWith(`d1|${collection}|`) || key.startsWith(`neon|${collection}|`)) {
+      readCache.delete(key);
+    }
   }
 }
 
@@ -132,20 +151,46 @@ function describeDbError(error: unknown): string {
   return raw.replace(/\s+/g, " ").slice(0, 240);
 }
 
-function sql(): SqlExecutor {
-  if (cached) return cached;
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    throw new Error(
-      "Missing required environment variable DATABASE_URL. See .env.example.",
-    );
+function baseDriver(): { tag: "d1" | "neon"; exec: SqlExecutor } {
+  if (isD1Driver()) {
+    const binding = getD1Binding();
+    if (!binding) {
+      throw new Error(
+        "DATABASE_DRIVER is set to d1 but the Cloudflare D1 binding DB is unavailable.",
+      );
+    }
+    if (!cachedD1Driver || cachedD1Driver.db !== binding) {
+      cachedD1Driver = { db: binding, exec: createD1Executor(binding) };
+    }
+    return { tag: "d1", exec: cachedD1Driver.exec };
   }
-  const driver = neon(url) as unknown as SqlExecutor;
 
-  cached = {
-    async query(text, params) {
+  if (!cachedNeonDriver) {
+    const url = process.env.DATABASE_URL;
+    if (!url) {
+      throw new Error(
+        "Missing required environment variable DATABASE_URL. See .env.example.",
+      );
+    }
+    cachedNeonDriver = neon(url) as unknown as SqlExecutor;
+  }
+  return { tag: "neon", exec: cachedNeonDriver };
+}
+
+const executor: SqlExecutor = {
+  async query(text, params) {
+    let base: { tag: "d1" | "neon"; exec: SqlExecutor };
+    try {
+      base = baseDriver();
+    } catch (error) {
+      throw new Error(describeDbError(error));
+    }
+    const driver = base.exec;
+    {
       const collection = typeof params?.[0] === "string" ? params[0] : "";
-      const isRead = SELECT_STATEMENTS.has(text);
+      const isRead = isD1Driver()
+        ? D1_SELECT_STATEMENTS.has(text)
+        : PG_SELECT_STATEMENTS.has(text);
 
       if (!isRead) {
         const rows = await driver.query(text, params);
@@ -155,7 +200,7 @@ function sql(): SqlExecutor {
       }
 
       const now = Date.now();
-      const key = `${collection}|${text}|${JSON.stringify(params ?? [])}`;
+      const key = `${base.tag}|${collection}|${text}|${JSON.stringify(params ?? [])}`;
       const cachedEntry = readCache.get(key);
 
       if (cachedEntry && now - cachedEntry.at < READ_CACHE_TTL_MS) {
@@ -188,7 +233,7 @@ function sql(): SqlExecutor {
           }
           return rows;
         } catch (error) {
-          const cooldown = /exceeded the quota|HTTP status 402/i.test(
+          const cooldown = /exceeded the quota|HTTP status 402|exceeded (?:the )?daily limit|daily (?:rows read|rows written) limit/i.test(
             error instanceof Error ? error.message : String(error),
           )
             ? QUOTA_COOLDOWN_MS
@@ -208,9 +253,12 @@ function sql(): SqlExecutor {
 
       inflightReads.set(key, request);
       return structuredClone(await request);
-    },
-  };
-  return cached;
+    }
+  },
+};
+
+function sql(): SqlExecutor {
+  return executor;
 }
 
 function decryptRecord<T>(record: T): T {
@@ -224,7 +272,7 @@ function decryptRecord<T>(record: T): T {
 export async function listRecords<T extends StoredRecord>(
   collection: Collection,
 ): Promise<T[]> {
-  const rows = await sql().query(SELECT_ALL, [collection]);
+  const rows = await sql().query(Q().SELECT_ALL, [collection]);
   return rowsToRecords<T>(rows).map(decryptRecord<T>);
 }
 
@@ -232,7 +280,7 @@ export async function getRecordById<T extends StoredRecord>(
   collection: Collection,
   id: string,
 ): Promise<T | null> {
-  const rows = await sql().query(SELECT_BY_ID, [collection, id]);
+  const rows = await sql().query(Q().SELECT_BY_ID, [collection, id]);
   const record = rowToRecord<T>(rows[0]);
   return record ? decryptRecord<T>(record) : null;
 }
@@ -247,7 +295,7 @@ export async function createRecord<T extends StoredRecord>(
     stage: record.stage ?? ("new" as LeadStage),
   };
   const encrypted = encryptPii(stamped as unknown as Record<string, unknown>);
-  await sql().query(INSERT, insertParams(toColumns(collection, encrypted)));
+  await sql().query(Q().INSERT, insertParams(toColumns(collection, encrypted)));
   return stamped;
 }
 
@@ -256,7 +304,7 @@ export async function updateRecord<T extends StoredRecord>(
   id: string,
   patch: Partial<T>,
 ): Promise<T | null> {
-  const rows = await sql().query(SELECT_BY_ID, [collection, id]);
+  const rows = await sql().query(Q().SELECT_BY_ID, [collection, id]);
   const existing = rowToRecord<T>(rows[0]);
   if (!existing) return null;
 
@@ -269,7 +317,7 @@ export async function updateRecord<T extends StoredRecord>(
   };
   const encrypted = encryptPii(merged as unknown as Record<string, unknown>);
   await sql().query(
-    UPDATE_BY_ID,
+    Q().UPDATE_BY_ID,
     updateParams(toColumns(collection, encrypted), id),
   );
   return merged;
@@ -279,7 +327,7 @@ export async function deleteRecord(
   collection: Collection,
   id: string,
 ): Promise<boolean> {
-  const rows = await sql().query(DELETE_BY_ID, [collection, id]);
+  const rows = await sql().query(Q().DELETE_BY_ID, [collection, id]);
   return rows.length > 0;
 }
 
@@ -426,7 +474,7 @@ export async function upsertEventOverride(
     } as EventOverride;
     const encrypted = encryptPii(merged as unknown as Record<string, unknown>);
     await sql().query(
-      UPDATE_BY_ID,
+      Q().UPDATE_BY_ID,
       updateParams(toColumns("events", encrypted), existing.id),
     );
     return merged;
@@ -444,7 +492,7 @@ export async function upsertEventOverride(
 async function findEventOverrideBySlug(
   slug: string,
 ): Promise<EventOverride | null> {
-  const rows = await sql().query(SELECT_BY_SLUG, ["events", slug]);
+  const rows = await sql().query(Q().SELECT_BY_SLUG, ["events", slug]);
   const record = rowToRecord<EventOverride>(rows[0]);
   return record ? decryptRecord<EventOverride>(record) : null;
 }
@@ -636,7 +684,7 @@ export async function createGalleryItem(
 // `stage` is a lead-pipeline concept and is meaningless for gallery rows,
   // so this writes the row directly instead of going through createRecord.
   const columns = toColumns("gallery", { ...created, stage: undefined });
-  await sql().query(INSERT, insertParams(columns));
+  await sql().query(Q().INSERT, insertParams(columns));
   return created;
 }
 
@@ -712,7 +760,7 @@ export async function upsertFloorPlanAssets(
     createdAt: stamp,
   } as FloorPlanAssets;
 
-  await sql().query(INSERT, insertParams(toColumns("floorPlans", created)));
+  await sql().query(Q().INSERT, insertParams(toColumns("floorPlans", created)));
   return created;
 }
 
@@ -846,7 +894,7 @@ export async function upsertSponsorTier(
     } as SponsorTierOverride;
     const encrypted = encryptPii(merged as unknown as Record<string, unknown>);
     await sql().query(
-      UPDATE_BY_ID,
+      Q().UPDATE_BY_ID,
       updateParams(toColumns("sponsors", encrypted), input.id),
     );
     return merged;
@@ -1000,7 +1048,7 @@ export async function upsertIndustry(
     } as IndustryOverride;
     const encrypted = encryptPii(merged as unknown as Record<string, unknown>);
     await sql().query(
-      UPDATE_BY_ID,
+      Q().UPDATE_BY_ID,
       updateParams(toColumns("industries", encrypted), input.id),
     );
     return merged;
@@ -1178,7 +1226,7 @@ export async function upsertArticle(
     } as ArticleOverride;
     const encrypted = encryptPii(merged as unknown as Record<string, unknown>);
     await sql().query(
-      UPDATE_BY_ID,
+      Q().UPDATE_BY_ID,
       updateParams(toColumns("articles", encrypted), input.slug),
     );
     return merged;
@@ -1238,7 +1286,7 @@ export async function suppressEmail(
   };
 
   // `stage` is a lead-pipeline concept with no meaning here.
-  await sql().query(INSERT, insertParams(toColumns("emailSuppressions", created)));
+  await sql().query(Q().INSERT, insertParams(toColumns("emailSuppressions", created)));
   return created;
 }
 
@@ -1285,7 +1333,7 @@ export async function saveMaintenanceSettings(
     // admin and rendered on the maintenance page, so storing it encrypted would
     // only make the raw row unreadable to the edge reader.
     await sql().query(
-      UPDATE_BY_ID,
+      Q().UPDATE_BY_ID,
       updateParams(
         // Merged onto the stored record because UPDATE_BY_ID replaces the whole
         // data blob; id and createdAt are reasserted in case an older write
@@ -1310,6 +1358,6 @@ export async function saveMaintenanceSettings(
     createdAt: stamp,
     updatedAt: stamp,
   };
-  await sql().query(INSERT, insertParams(toColumns("siteSettings", created)));
+  await sql().query(Q().INSERT, insertParams(toColumns("siteSettings", created)));
   return settings;
 }

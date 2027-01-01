@@ -4,10 +4,10 @@ import {
   ADMIN_SESSION_COOKIE,
   authenticateAdmin,
   issueSession,
-  sessionCookieOptions,
+  sessionCookieOptionsForHost,
 } from "@/lib/admin-auth";
 import { clientIp, isSameOrigin, rateLimit } from "@/lib/protection";
-import { POST_LOGIN_URL } from "@/config/hosts";
+import { postLoginUrlForHost } from "@/config/hosts";
 import { adminLoginSchema, flattenErrors } from "@/lib/validations";
 import { forbidden, serverError, tooManyRequests } from "@/app/api/admin/_lib/auth";
 
@@ -46,12 +46,14 @@ export async function POST(request: NextRequest) {
       });
 
       const jar = await cookies();
+      const hostHeader = request.headers.get("host");
       // Secure in production unconditionally, because the gateway and the
       // dashboard are separate HTTPS origins and the session cookie has to
       // survive that hop. The protocol check only relaxes it for a local
-      // `next start` preview served over plain http.
+      // `next start` preview served over plain http. Domain is scoped to
+      // `.indtecexpo.com` only when serving an `indtecexpo.com` host.
       jar.set(ADMIN_SESSION_COOKIE, token, {
-        ...sessionCookieOptions,
+        ...sessionCookieOptionsForHost(hostHeader),
         secure:
           process.env.NODE_ENV === "production" ||
           request.nextUrl.protocol === "https:",
@@ -60,12 +62,10 @@ export async function POST(request: NextRequest) {
 
       return Response.json({
         ok: true,
-        // Absolute, and not derived from the request: login runs on
-        // secure.indtecexpo.com but the dashboard is on app.indtecexpo.com, so
-        // a relative "/admin" would bounce the user back to the gateway. It is
-        // a fixed constant rather than a query parameter so the response can
-        // never be turned into an open redirect.
-        redirect: POST_LOGIN_URL,
+        // Absolute, and not derived from an arbitrary query parameter: login
+        // runs on secure.indtecexpo.com but the dashboard is on
+        // app.indtecexpo.com (or the validated staging admin host).
+        redirect: postLoginUrlForHost(hostHeader),
         admin: { email: admin.email, name: admin.name, role: admin.role },
       });
   } catch (error) {

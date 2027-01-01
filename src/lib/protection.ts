@@ -195,15 +195,24 @@ interface RateWindow {
 
 const buckets = new Map<string, RateWindow>();
 
-const sweeper = setInterval(() => {
-  const now = Date.now();
+/**
+ * Lazy opportunistic sweep.
+ *
+ * The previous top-level `setInterval` is illegal in Workers global scope
+ * (workerd throws "Disallowed operation called within global scope" for timers
+ * at startup). Sweeping at most once per 30s inside rateLimit() keeps bucket
+ * memory bounded without creating a timer at module load.
+ */
+let lastSweepAt = 0;
+
+function sweepExpiredBuckets(now: number): void {
+  if (now - lastSweepAt < 30_000) return;
+  lastSweepAt = now;
   for (const [key, window] of buckets) {
     window.hits = window.hits.filter((stamp) => now - stamp < 60_000);
     if (window.hits.length === 0) buckets.delete(key);
   }
-}, 30_000) as unknown as { unref?: () => void };
-
-sweeper.unref?.();
+}
 
 export interface RateLimitResult {
   ok: boolean;
@@ -216,6 +225,7 @@ export function rateLimit(
   windowMs = 60_000,
 ): RateLimitResult {
   const now = Date.now();
+  sweepExpiredBuckets(now);
   const bucket = buckets.get(key) ?? { hits: [] };
   bucket.hits = bucket.hits.filter((stamp) => now - stamp < windowMs);
   if (bucket.hits.length >= limit) {

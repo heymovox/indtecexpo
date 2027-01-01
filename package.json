@@ -6,15 +6,25 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "build:cf": "node scripts/build-cloudflare.mjs",
+    "preview:cf": "node scripts/build-cloudflare.mjs && node scripts/preview-cloudflare.mjs",
+    "deploy:staging": "node scripts/build-cloudflare.mjs && node node_modules/@opennextjs/cloudflare/dist/cli/index.js deploy --env staging",
+    "migrate:d1": "node scripts/migrate-d1.mjs",
+    "import:d1": "node scripts/import-d1.mjs",
+    "verify:d1": "node scripts/verify-d1.mjs",
+    "verify:d1-backup": "node scripts/verify-d1-backup.mjs",
+    "verify:quota": "node scripts/verify-quota.mjs",
+    "backup:neon": "node scripts/backup-neon.mjs"
   },
   "dependencies": {
     "@neon/config": "^1.8.6",
     "@neon/env": "^1.5.3",
     "@neondatabase/serverless": "^1.2.0",
+    "@opennextjs/cloudflare": "1.20.11",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
-    "next": "16.4.0",
+    "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "resend": "^6.32.1",
@@ -23,14 +33,17 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "4.20260702.1",
     "@electric-sql/pglite": "^0.5.8",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "0.28.2",
     "eslint": "^9",
-    "eslint-config-next": "16.4.0",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "4.177.0"
   }
 }

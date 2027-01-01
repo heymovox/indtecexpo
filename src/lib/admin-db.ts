@@ -1,7 +1,14 @@
 import "server-only";
 
 /**
- * Admin accounts and sessions backed by Neon.
+ * Admin accounts and sessions backed by the active database driver.
+ *
+ * Driver selection (`DATABASE_DRIVER`, default `"neon"`):
+ * - `"neon"` -> Postgres over `@neondatabase/serverless` (Vercel / rollback path,
+ *   SQL from `db-queries.ts`).
+ * - `"d1"`   -> Cloudflare D1 binding `DB` (OpenNext on Workers, SQL from
+ *   `db-queries-d1.ts`). Never silently falls back to Neon when `"d1"` is set:
+ *   an unavailable D1 binding is a hard configuration error.
  *
  * Passwords are stored as scrypt hashes (never plaintext) and sessions are
  * rows in `admin_sessions`, which makes a login revocable server-side: signing
@@ -11,34 +18,28 @@ import "server-only";
 
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 
+import * as pgQueries from "@/lib/db-queries";
+import * as d1Queries from "@/lib/db-queries-d1";
 import {
-  COUNT_ADMIN_USERS,
-  DELETE_ADMIN_USER,
-  DELETE_EXPIRED_SESSIONS,
-  DISABLE_ADMIN_USER,
-  ENABLE_ADMIN_USER,
-  INSERT_ADMIN_SESSION,
-  INSERT_ADMIN_USER,
-  REVOKE_SESSION,
-  REVOKE_SESSIONS_FOR_ADMIN,
-  SELECT_ACTIVE_SESSION,
-  SELECT_ADMIN_USERS,
-  SELECT_ADMIN_USER_BY_EMAIL,
-  SELECT_ADMIN_USER_BY_ID,
-  TOUCH_ADMIN_LAST_LOGIN,
-  UPDATE_ADMIN_USER_PASSWORD,
-  UPDATE_ADMIN_USER_PROFILE,
-  isAdminRole,
-  rowToAdminUser,
-  type AdminRole,
-  type AdminUserRow,
-} from "@/lib/db-queries";
+  createD1Executor,
+  getD1Binding,
+  isD1Driver,
+  type SqlExecutor,
+} from "@/lib/d1";
+import { isAdminRole, rowToAdminUser, type AdminRole, type AdminUserRow } from "@/lib/db-queries";
 
 export type { AdminRole } from "@/lib/db-queries";
 
-let cachedSql: NeonQueryFunction<false, false> | null = null;
+type SqlSet = typeof pgQueries;
 
-function sql(): NeonQueryFunction<false, false> {
+function q(): SqlSet {
+  return (isD1Driver() ? d1Queries : pgQueries) as SqlSet;
+}
+
+let cachedSql: NeonQueryFunction<false, false> | null = null;
+let cachedD1: { db: unknown; exec: SqlExecutor } | null = null;
+
+function pgSql(): NeonQueryFunction<false, false> {
   if (!cachedSql) {
     const url = process.env.DATABASE_URL;
     if (!url) {
@@ -51,28 +52,50 @@ function sql(): NeonQueryFunction<false, false> {
   return cachedSql;
 }
 
+function d1Sql(): SqlExecutor {
+  const db = getD1Binding();
+  if (!db) {
+    throw new Error(
+      "DATABASE_DRIVER is set to d1 but the Cloudflare D1 binding DB is unavailable.",
+    );
+  }
+  if (!cachedD1 || cachedD1.db !== db) {
+    cachedD1 = { db, exec: createD1Executor(db) };
+  }
+  return cachedD1.exec;
+}
+
+async function runSql(
+  text: string,
+  params: unknown[],
+): Promise<Record<string, unknown>[]> {
+  if (isD1Driver()) return d1Sql().query(text, params);
+  return (await pgSql().query(text, params)) as Record<string, unknown>[];
+}
+
 export function isAdminDatabaseConfigured(): boolean {
+  if (isD1Driver()) return getD1Binding() !== null;
   return Boolean(process.env.DATABASE_URL);
 }
 
 export async function countAdminUsers(): Promise<number> {
-  const rows = await sql().query(COUNT_ADMIN_USERS, []);
+  const rows = await runSql(q().COUNT_ADMIN_USERS, []);
   const total = rows[0]?.total;
   return typeof total === "number" ? total : Number(total ?? 0);
 }
 
 export async function findAdminByEmail(email: string): Promise<AdminUserRow | null> {
-  const rows = await sql().query(SELECT_ADMIN_USER_BY_EMAIL, [normalizeEmail(email)]);
+  const rows = await runSql(q().SELECT_ADMIN_USER_BY_EMAIL, [normalizeEmail(email)]);
   return rowToAdminUser(rows[0]);
 }
 
 export async function findAdminById(id: string): Promise<AdminUserRow | null> {
-  const rows = await sql().query(SELECT_ADMIN_USER_BY_ID, [id]);
+  const rows = await runSql(q().SELECT_ADMIN_USER_BY_ID, [id]);
   return rowToAdminUser(rows[0]);
 }
 
 export async function listAdmins(): Promise<AdminUserRow[]> {
-  const rows = await sql().query(SELECT_ADMIN_USERS, []);
+  const rows = await runSql(q().SELECT_ADMIN_USERS, []);
   return rows
     .map(rowToAdminUser)
     .filter((row): row is AdminUserRow => row !== null);
@@ -87,7 +110,7 @@ export async function createAdmin(input: {
   passwordHash: string;
   createdAt: string;
 }): Promise<AdminUserRow | null> {
-  const rows = await sql().query(INSERT_ADMIN_USER, [
+  const rows = await runSql(q().INSERT_ADMIN_USER, [
     input.id,
     normalizeEmail(input.email),
     input.name,
@@ -104,7 +127,7 @@ export async function setAdminPassword(
   passwordHash: string,
   updatedAt: string,
 ): Promise<AdminUserRow | null> {
-  const rows = await sql().query(UPDATE_ADMIN_USER_PASSWORD, [
+  const rows = await runSql(q().UPDATE_ADMIN_USER_PASSWORD, [
     passwordHash,
     updatedAt,
     id,
@@ -118,7 +141,7 @@ export async function setAdminProfile(
   role: AdminRole,
   updatedAt: string,
 ): Promise<AdminUserRow | null> {
-  const rows = await sql().query(UPDATE_ADMIN_USER_PROFILE, [
+  const rows = await runSql(q().UPDATE_ADMIN_USER_PROFILE, [
     name,
     role,
     updatedAt,
@@ -131,7 +154,7 @@ export async function enableAdmin(
   id: string,
   updatedAt: string,
 ): Promise<AdminUserRow | null> {
-  const rows = await sql().query(ENABLE_ADMIN_USER, [updatedAt, id]);
+  const rows = await runSql(q().ENABLE_ADMIN_USER, [updatedAt, id]);
   return rowToAdminUser(rows[0]);
 }
 
@@ -139,17 +162,17 @@ export async function disableAdmin(
   id: string,
   updatedAt: string,
 ): Promise<AdminUserRow | null> {
-  const rows = await sql().query(DISABLE_ADMIN_USER, [updatedAt, id]);
+  const rows = await runSql(q().DISABLE_ADMIN_USER, [updatedAt, id]);
   return rowToAdminUser(rows[0]);
 }
 
 export async function deleteAdmin(id: string): Promise<boolean> {
-  const rows = await sql().query(DELETE_ADMIN_USER, [id]);
+  const rows = await runSql(q().DELETE_ADMIN_USER, [id]);
   return rows.length > 0;
 }
 
 export async function recordLogin(adminId: string, at: string): Promise<void> {
-  await sql().query(TOUCH_ADMIN_LAST_LOGIN, [at, adminId]);
+  await runSql(q().TOUCH_ADMIN_LAST_LOGIN, [at, adminId]);
 }
 
 export async function createSession(input: {
@@ -160,7 +183,7 @@ export async function createSession(input: {
   userAgent: string | null;
   ip: string | null;
 }): Promise<{ id: string; expiresAt: string } | null> {
-  const rows = await sql().query(INSERT_ADMIN_SESSION, [
+  const rows = await runSql(q().INSERT_ADMIN_SESSION, [
     input.id,
     input.adminId,
     input.createdAt,
@@ -191,7 +214,7 @@ export async function findActiveSession(sessionId: string): Promise<{
     lastLoginAt: string | null;
   };
 } | null> {
-  const rows = await sql().query(SELECT_ACTIVE_SESSION, [sessionId]);
+  const rows = await runSql(q().SELECT_ACTIVE_SESSION, [sessionId]);
   const row = rows[0];
   if (!row) return null;
   return {
@@ -212,7 +235,7 @@ export async function findActiveSession(sessionId: string): Promise<{
 }
 
 export async function revokeSession(sessionId: string, at: string): Promise<boolean> {
-  const rows = await sql().query(REVOKE_SESSION, [at, sessionId]);
+  const rows = await runSql(q().REVOKE_SESSION, [at, sessionId]);
   return rows.length > 0;
 }
 
@@ -221,12 +244,12 @@ export async function revokeSessionsForAdmin(
   adminId: string,
   at: string,
 ): Promise<number> {
-  const rows = await sql().query(REVOKE_SESSIONS_FOR_ADMIN, [at, adminId]);
+  const rows = await runSql(q().REVOKE_SESSIONS_FOR_ADMIN, [at, adminId]);
   return rows.length;
 }
 
 export async function purgeExpiredSessions(before: string): Promise<number> {
-  const rows = await sql().query(DELETE_EXPIRED_SESSIONS, [before]);
+  const rows = await runSql(q().DELETE_EXPIRED_SESSIONS, [before]);
   return rows.length;
 }
 

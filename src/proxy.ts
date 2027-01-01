@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ADMIN_SESSION_COOKIE, verifySessionToken } from "@/lib/admin-auth";
+import { ADMIN_SESSION_COOKIE, verifySessionToken } from "@/lib/session-cookie";
 import {
   ADMIN_LANDING_PATH,
-  POST_LOGIN_URL,
-  isDevelopmentHost,
+  adminLoginOnAdminHostAllowed,
+  gatewayOriginForHost,
+  isStagingRequestHost,
+  postLoginUrlForHost,
   resolveSiteHost,
 } from "@/config/hosts";
 import { readMaintenanceSettings } from "@/lib/maintenance-edge";
@@ -67,7 +69,8 @@ function refuse(): NextResponse {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const site = resolveSiteHost(request.headers.get("host"));
+  const hostHeader = request.headers.get("host");
+  const site = resolveSiteHost(hostHeader);
 
   /* ---------------- gateway: login only ---------------- */
   if (site === "gateway") {
@@ -78,7 +81,9 @@ export async function proxy(request: NextRequest) {
       if (!isHtmlRequest(request)) return refuse();
       return NextResponse.redirect(
         new URL(
-          hasAdminSession(request) ? POST_LOGIN_URL : `/admin/login`,
+          hasAdminSession(request)
+            ? postLoginUrlForHost(hostHeader)
+            : `/admin/login`,
           request.url,
         ),
       );
@@ -102,25 +107,29 @@ export async function proxy(request: NextRequest) {
     if (isAdminPagePath(pathname)) {
       if (isLoginPath(pathname)) {
         // Logging in belongs on the gateway, so production sends it there.
-        // Locally the dev host doubles as the gateway's stand-in and bouncing
-        // to https://secure.indtecexpo.com would hand a developer a login form
-        // against the live site.
-        if (!isDevelopmentHost()) {
+        // Locally the dev host doubles as the gateway's stand-in and on
+        // `workers.dev` staging the admin host accepts login directly because
+        // browsers scope cookies per `workers.dev` host.
+        if (!adminLoginOnAdminHostAllowed(hostHeader)) {
           if (!isHtmlRequest(request)) return refuse();
           return NextResponse.redirect(
-            new URL("/admin/login", "https://secure.indtecexpo.com"),
+            new URL("/admin/login", gatewayOriginForHost(hostHeader)),
           );
         }
         return NextResponse.next();
       }
       if (!hasAdminSession(request)) {
         // Bounce to the gateway, carrying the path so the user lands back
-        // where they were aiming once authenticated.
+        // where they were aiming once authenticated. On staging hosts we use
+        // the same-host login page so the host-only cookie survives login.
+        const loginBase = isStagingRequestHost(hostHeader)
+          ? new URL(request.url).origin
+          : gatewayOriginForHost(hostHeader);
         if (isHtmlRequest(request)) {
           return NextResponse.redirect(
             new URL(
               `/admin/login?next=${encodeURIComponent(pathname)}`,
-              "https://secure.indtecexpo.com",
+              loginBase,
             ),
           );
         }

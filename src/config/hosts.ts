@@ -55,11 +55,71 @@ const DEV_GATEWAY_HOSTS = [
 
 export type SiteHost = "public" | "admin" | "gateway";
 
+const PRODUCTION_ONLY_HOSTS = new Set([
+  "indtecexpo.com",
+  "www.indtecexpo.com",
+  "app.indtecexpo.com",
+  "secure.indtecexpo.com",
+]);
+
+export interface StagingHosts {
+  public: string;
+  gateway: string;
+  admin: string;
+}
+
+function cleanHostname(value: string | undefined): string | null {
+  if (!value) return null;
+  const h = value.trim().split(":")[0].toLowerCase();
+  return h || null;
+}
+
+/**
+ * Explicit staging host overrides, read at request time (never at module load).
+ *
+ * Honored ONLY when all three STAGING_*_HOST variables are set to three
+ * distinct non-production hostnames. Production `*.indtecexpo.com` names are
+ * refused outright so a stray staging variable can never alter production
+ * routing or claim a production subdomain.
+ *
+ * Used on Cloudflare Workers staging where `workers.dev` gives each environment
+ * a real HTTPS hostname that cannot use `NODE_ENV !== "production"` dev rules.
+ */
+export function getStagingHosts(): StagingHosts | null {
+  const pub = cleanHostname(process.env.STAGING_PUBLIC_HOST);
+  const gw = cleanHostname(process.env.STAGING_GATEWAY_HOST);
+  const adm = cleanHostname(process.env.STAGING_ADMIN_HOST);
+  if (!pub || !gw || !adm) return null;
+  if (new Set([pub, gw, adm]).size !== 3) return null;
+  for (const h of [pub, gw, adm]) {
+    if (PRODUCTION_ONLY_HOSTS.has(h)) return null;
+    if (h === "indtecexpo.com" || h.endsWith(".indtecexpo.com")) return null;
+  }
+  return { public: pub, gateway: gw, admin: adm };
+}
+
+function stagingRoleForHostname(hostname: string): SiteHost | null {
+  const s = getStagingHosts();
+  if (!s) return null;
+  if (hostname === s.public) return "public";
+  if (hostname === s.gateway) return "gateway";
+  if (hostname === s.admin) return "admin";
+  return null;
+}
+
+export function isStagingRequestHost(host: string | null): boolean {
+  if (!host) return false;
+  return stagingRoleForHostname(host.split(":")[0].toLowerCase()) !== null;
+}
+
 export function resolveSiteHost(host: string | null): SiteHost {
   if (!host) return "public";
 
   // Compare with any port stripped so localhost works with or without one.
   const hostname = host.split(":")[0].toLowerCase();
+
+  const stagingRole = stagingRoleForHostname(hostname);
+  if (stagingRole) return stagingRole;
 
   if (devHostAllowed()) {
     if ((DEV_GATEWAY_HOSTS as readonly string[]).includes(hostname)) {
@@ -84,6 +144,53 @@ export function resolveSiteHost(host: string | null): SiteHost {
  * post-login navigation into an open redirect.
  */
 export const POST_LOGIN_URL = "https://app.indtecexpo.com/admin";
+
+const PRODUCTION_GATEWAY_ORIGIN = "https://secure.indtecexpo.com";
+
+/** Gateway base URL for redirects: fixed production value unless staging host. */
+export function gatewayOriginForHost(hostHeader?: string | null): string {
+  if (isStagingRequestHost(hostHeader ?? null)) {
+    return `https://${getStagingHosts()!.gateway}`;
+  }
+  return PRODUCTION_GATEWAY_ORIGIN;
+}
+
+/**
+ * Post-login destination. On staging this is restricted to `https://<STAGING_ADMIN_HOST>`
+ * so a misconfigured variable can never turn login into an open redirect.
+ */
+export function postLoginUrlForHost(hostHeader?: string | null): string {
+  if (isStagingRequestHost(hostHeader ?? null)) {
+    const s = getStagingHosts()!;
+    const configured = process.env.STAGING_POST_LOGIN_URL?.trim();
+    if (configured) {
+      try {
+        const url = new URL(configured);
+        if (url.protocol === "https:" && url.hostname.toLowerCase() === s.admin) {
+          return url.toString();
+        }
+      } catch {
+        /* fall through to derived staging admin URL */
+      }
+    }
+    return `https://${s.admin}/admin`;
+  }
+  return POST_LOGIN_URL;
+}
+
+/**
+ * Whether `/admin/login` may render directly on the admin host without bouncing
+ * to the gateway host. True on local dev hosts and on STAGING_ADMIN_HOST (where
+ * `workers.dev` is a public suffix and browsers scope cookies per host).
+ */
+export function adminLoginOnAdminHostAllowed(hostHeader?: string | null): boolean {
+  if (isDevelopmentHost()) return true;
+  if (!hostHeader) return false;
+  const s = getStagingHosts();
+  if (!s) return false;
+  return hostHeader.split(":")[0].toLowerCase() === s.admin;
+}
+
 
 /** Same-origin landing path used when a request arrives on the admin host. */
 export const ADMIN_LANDING_PATH = "/admin";

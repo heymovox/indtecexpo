@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // OpenNext / Wrangler build output & local state:
+    ".open-next/**",
+    ".wrangler/**",
     // Separate local QR scanner project (own git repo, not part of this app):
     "QRScanner_MovoX/**",
   ]),

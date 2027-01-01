@@ -33,6 +33,8 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
+.dev.vars
+.dev.vars.*
 # Vercel env var export (contains live secrets)
 vercel-env-vars.txt
 
@@ -56,3 +58,15 @@ next-env.d.ts
 
 # Separate local QR scanner project (own git repo, not part of this app)
 /QRScanner_MovoX/
+
+# Database dumps and local PII exports (never commit backups)
+*.dump
+*.dump.gz
+/backups/
+/database/seed/*.local.*
+/database/seed/private/
+
+# OpenNext / Cloudflare local build & state
+/.open-next/
+/.wrangler/
+/wrangler.jsonc.local
